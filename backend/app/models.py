@@ -57,6 +57,17 @@ class User(Base):
     department: Mapped[Department | None] = relationship()
     reports: Mapped[list["Report"]] = relationship(back_populates="owner")
 
+    telegram_chat_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )
+    telegram_username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    telegram_link_code: Mapped[str | None] = mapped_column(
+        String(16), nullable=True, index=True
+    )
+    telegram_link_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
 
 class Report(Base):
     __tablename__ = "reports"
@@ -78,6 +89,7 @@ class Report(Base):
     )
 
     locality: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    address: Mapped[str | None] = mapped_column(String(400), nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     reporter_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     status: Mapped[str] = mapped_column(
@@ -99,6 +111,10 @@ class Report(Base):
     tagged_on_social: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     submitted_to_portal: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
+    )
+    x_post_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    x_posted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -136,3 +152,39 @@ class StatusEvent(Base):
     )
 
     report: Mapped[Report] = relationship(back_populates="events")
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200), nullable=False)
+    auth: Mapped[str] = mapped_column(String(64), nullable=False)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class GeocodeCache(Base):
+    __tablename__ = "geocode_cache"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cache_key: Mapped[str] = mapped_column(
+        String(64), nullable=False, unique=True, index=True
+    )
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    suburb: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    neighbourhood: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    postcode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )

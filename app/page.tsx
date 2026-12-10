@@ -19,6 +19,7 @@ import {
 } from "@/lib/grievances";
 import {
   ApiDepartment,
+  ApiIntegrations,
   ApiStatus,
   ApiUser,
   AuthResponse,
@@ -29,11 +30,15 @@ import {
   fetchMeta,
   fetchReports,
   logout,
+  postReportToX,
+  reverseGeocode,
   updateReportActions,
   updateReportStatus,
 } from "@/lib/api";
 import { clearSession, getStoredUser, saveSession } from "@/lib/session";
+import { identifyUser, resetAnalytics, track } from "@/lib/analytics";
 import AuthDialog from "@/components/AuthDialog";
+import AlertsPanel from "@/components/AlertsPanel";
 import MapPicker, { MapCoordinates } from "@/components/MapPicker";
 import ReportCard from "@/components/ReportCard";
 import AuthorityConsole from "@/components/AuthorityConsole";
@@ -78,6 +83,12 @@ export default function Home() {
   const [authOpen, setAuthOpen] = useState(false);
   const [departments, setDepartments] =
     useState<ApiDepartment[]>(FALLBACK_DEPARTMENTS);
+  const [integrations, setIntegrations] = useState<ApiIntegrations>({
+    reverse_geocoding: true,
+    telegram: false,
+    web_push: false,
+    x_posting: false,
+  });
 
   const [selectedCategoryId, setSelectedCategoryId] = useState(
     GRIEVANCE_CATEGORIES[0].id
@@ -99,8 +110,10 @@ export default function Home() {
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationHint, setLocationHint] = useState<string | null>(null);
+  const [address, setAddress] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [postingX, setPostingX] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
@@ -120,6 +133,9 @@ export default function Home() {
       .then((meta) => {
         if (!cancelled && meta.departments.length > 0) {
           setDepartments(meta.departments);
+        }
+        if (!cancelled && meta.integrations) {
+          setIntegrations(meta.integrations);
         }
       })
       .catch(() => {
@@ -218,6 +234,29 @@ export default function Home() {
     };
   }, [imagePreview]);
 
+  useEffect(() => {
+    if (!coordinates || mode === "offline" || !integrations.reverse_geocoding) {
+      return;
+    }
+
+    let cancelled = false;
+    const { latitude, longitude } = coordinates;
+    const timer = setTimeout(() => {
+      reverseGeocode(latitude, longitude)
+        .then((result) => {
+          if (!cancelled) setAddress(result.display_name?.trim() || "");
+        })
+        .catch(() => {
+          if (!cancelled) setAddress("");
+        });
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [coordinates, mode, integrations.reverse_geocoding]);
+
   const selectedCategory = useMemo(
     () =>
       GRIEVANCE_CATEGORIES.find((c) => c.id === selectedCategoryId) ??
@@ -240,6 +279,7 @@ export default function Home() {
         !q ||
         g.trackingNumber.toLowerCase().includes(q) ||
         g.locality.toLowerCase().includes(q) ||
+        (g.address ?? "").toLowerCase().includes(q) ||
         g.authority.shortName.toLowerCase().includes(q) ||
         g.description.toLowerCase().includes(q);
       return matchesStatus && matchesQuery;
@@ -286,6 +326,7 @@ export default function Home() {
     setAiResult(null);
     setAiError(null);
     setCoordinates(null);
+    setAddress(null);
     setLocationHint(null);
     setLocationError(null);
     setShowMap(false);
@@ -311,6 +352,12 @@ export default function Home() {
     try {
       const result = await classifyIssue({ image: file, description, locality });
       setAiResult(result);
+      track("ai_suggestion", {
+        category: result.category_id,
+        engine: result.engine,
+        severity: result.severity,
+        confidence: Math.round(result.confidence * 100),
+      });
       if (GRIEVANCE_CATEGORIES.some((c) => c.id === result.category_id)) {
         setSelectedCategoryId(result.category_id);
       }
@@ -356,6 +403,7 @@ export default function Home() {
 
   function adoptCoordinates(next: MapCoordinates, accuracyMeters?: number) {
     setCoordinates(next);
+    setAddress(null);
     setLocationError(null);
 
     const nearest = nearestLocality(next.latitude, next.longitude);
@@ -430,6 +478,7 @@ export default function Home() {
       categoryLabel: selectedCategory.label,
       authority: selectedCategory.authority,
       locality,
+      address: coordinates && address ? address : null,
       description: description.trim(),
       reporterName:
         reporterName.trim() || user?.name || "Bengaluru Citizen",
@@ -459,6 +508,7 @@ export default function Home() {
         const form = new FormData();
         form.append("category_id", selectedCategory.id);
         form.append("locality", locality);
+        if (coordinates && address) form.append("address", address);
         form.append("description", description.trim());
         form.append("reporter_name", reporterName.trim());
         if (coordinates) {
@@ -487,6 +537,13 @@ export default function Home() {
         ]);
         setJustSubmitted(mapped);
         setMode("live");
+        track("report_submitted", {
+          mode: "live",
+          category: mapped.categoryId,
+          locality: mapped.locality,
+          has_photo: Boolean(imageFile),
+          has_location: Boolean(coordinates),
+        });
 
         if (result.possible_duplicate) {
           setNotice(
@@ -509,8 +566,45 @@ export default function Home() {
     const localReport = buildLocalReport();
     applyList((current) => [localReport, ...current]);
     setJustSubmitted(localReport);
+    track("report_submitted", {
+      mode: "offline",
+      category: localReport.categoryId,
+      locality: localReport.locality,
+    });
     resetComposer();
     setSubmitting(false);
+  }
+
+  async function postToX(grievance: Grievance) {
+    if (!user) {
+      setAuthOpen(true);
+      return;
+    }
+    setPostingX(grievance.id);
+    setNotice(null);
+    try {
+      const result = await postReportToX(grievance.id);
+      replaceEverywhere({
+        ...grievance,
+        taggedOnSocial: true,
+        xPostUrl: result.url,
+      });
+      track("x_posted", {
+        tracking: grievance.trackingNumber,
+        category: grievance.categoryId,
+      });
+      setNotice(
+        result.url
+          ? "Posted to X. Open the post from the grievance card."
+          : "Posted to X."
+      );
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Could not post this report to X."
+      );
+    } finally {
+      setPostingX(null);
+    }
   }
 
   async function handleAuthorityUpdate(
@@ -522,6 +616,7 @@ export default function Home() {
       await updateReportStatus(id, { status, remark: remark || undefined })
     );
     replaceEverywhere(updated);
+    track("status_updated", { status, tracking: updated.trackingNumber });
     return;
   }
 
@@ -549,6 +644,15 @@ export default function Home() {
   function handleAuthenticated(auth: AuthResponse) {
     saveSession(auth.access_token, auth.user);
     setUser(auth.user);
+    identifyUser({
+      id: auth.user.id,
+      role: auth.user.role,
+      department: auth.user.department?.id ?? null,
+    });
+    track("signed_in", {
+      role: auth.user.role,
+      department: auth.user.department?.id ?? "none",
+    });
     setDepartments((list) =>
       auth.user.department
         ? [
@@ -574,6 +678,8 @@ export default function Home() {
 
   function handleSignOut() {
     void logout().catch(() => {});
+    resetAnalytics();
+    track("signed_out");
     clearSession();
     setUser(null);
     setMyReports([]);
@@ -996,22 +1102,33 @@ export default function Home() {
                     )}
 
                     {coordinates && (
-                      <p className="mt-1.5 flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-700">
-                        <span>
-                          Attached: {coordinates.latitude.toFixed(5)},{" "}
-                          {coordinates.longitude.toFixed(5)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCoordinates(null);
-                            setLocationHint(null);
-                          }}
-                          className="font-semibold hover:text-emerald-900"
-                        >
-                          Clear
-                        </button>
-                      </p>
+                      <div className="mt-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-700">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>
+                            Attached: {coordinates.latitude.toFixed(5)},{" "}
+                            {coordinates.longitude.toFixed(5)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCoordinates(null);
+                              setAddress(null);
+                              setLocationHint(null);
+                            }}
+                            className="font-semibold hover:text-emerald-900"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        <p className="mt-0.5 text-emerald-800/80">
+                          {address === null
+                            ? "Looking up the street address…"
+                            : address ||
+                              (integrations.reverse_geocoding
+                                ? "Street address unavailable for this pin."
+                                : "Street address lookup is off.")}
+                        </p>
+                      </div>
                     )}
                     {locationHint && (
                       <p className="mt-1.5 text-[11px] text-slate-500">
@@ -1113,6 +1230,28 @@ export default function Home() {
                       social media and their official help portal:
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
+                      {integrations.x_posting &&
+                        (justSubmitted.xPostUrl ? (
+                          <a
+                            href={justSubmitted.xPostUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50"
+                          >
+                            View post on X ↗
+                          </a>
+                        ) : user && justSubmitted.ownerId === user.id ? (
+                          <button
+                            type="button"
+                            onClick={() => void postToX(justSubmitted)}
+                            disabled={postingX === justSubmitted.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {postingX === justSubmitted.id
+                              ? "Posting…"
+                              : "Post to X from CivicLens"}
+                          </button>
+                        ) : null)}
                       <a
                         href={buildXIntentUrl(
                           justSubmitted.authority,
@@ -1273,6 +1412,8 @@ export default function Home() {
                     + New report
                   </button>
                 </div>
+
+                <AlertsPanel user={user} onNotice={setNotice} />
 
                 <div className="mt-5 space-y-4">
                   {myLoading ? (

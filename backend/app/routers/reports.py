@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -18,6 +18,7 @@ from ..schemas import (
 )
 from ..services.auth import get_authority_user, get_optional_user
 from ..services.geo import haversine_meters
+from ..services.notifications import notify_report_status
 from ..services.storage import delete_report_image, save_report_image
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -129,6 +130,7 @@ def list_reports(
             or_(
                 Report.tracking_number.ilike(pattern),
                 Report.locality.ilike(pattern),
+                Report.address.ilike(pattern),
                 Report.description.ilike(pattern),
             )
         )
@@ -150,6 +152,7 @@ def list_reports(
 async def create_report(
     category_id: str = Form(...),
     locality: str = Form(..., min_length=2, max_length=120),
+    address: str | None = Form(default=None, max_length=400),
     description: str = Form(..., min_length=5, max_length=4000),
     reporter_name: str = Form(default=""),
     latitude: float | None = Form(default=None),
@@ -189,6 +192,7 @@ async def create_report(
         category_id=category.id,
         department_id=category.department_id,
         locality=locality.strip(),
+        address=(address.strip()[:400] if address and address.strip() else None),
         description=description.strip(),
         reporter_name=reporter_name.strip()
         or (user.name if user else "")
@@ -231,9 +235,10 @@ def get_report(report_id: str, db: Session = Depends(get_db)) -> ReportOut:
 
 
 @router.patch("/{report_id}/status", response_model=ReportOut)
-def update_status(
+async def update_status(
     report_id: str,
     payload: StatusUpdate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_authority_user),
     db: Session = Depends(get_db),
 ) -> ReportOut:
@@ -258,6 +263,10 @@ def update_status(
     report.updated_at = datetime.now(timezone.utc)
     db.add(StatusEvent(report_id=report.id, status=target, remark=remark))
     db.commit()
+
+    background_tasks.add_task(
+        notify_report_status, report.id, target, remark
+    )
 
     return _get_report(db, report.id)
 

@@ -15,6 +15,18 @@ os.environ["SEED_DEMO"] = "false"
 os.environ["AUTO_CREATE_TABLES"] = "true"
 os.environ.pop("VLM_API_KEY", None)
 
+# Keep tests offline and deterministic regardless of the developer's backend/.env.
+os.environ["NOMINATIM_ENABLED"] = "false"
+os.environ["TELEGRAM_MODE"] = "off"
+os.environ["TELEGRAM_BOT_TOKEN"] = ""
+os.environ["VAPID_PUBLIC_KEY"] = ""
+os.environ["VAPID_PRIVATE_KEY_B64"] = ""
+os.environ["X_API_KEY"] = ""
+os.environ["X_API_SECRET"] = ""
+os.environ["X_ACCESS_TOKEN"] = ""
+os.environ["X_ACCESS_TOKEN_SECRET"] = ""
+os.environ["SENTRY_DSN"] = ""
+
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 

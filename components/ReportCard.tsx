@@ -52,7 +52,20 @@ export default function ReportCard({
                 View pin ↗
               </a>
             )}
+            {g.xPostUrl && (
+              <a
+                href={g.xPostUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-medium text-slate-600 hover:underline"
+              >
+                X post ↗
+              </a>
+            )}
           </div>
+          {g.address && (
+            <p className="mt-1 text-[11px] text-slate-500">{g.address}</p>
+          )}
           <h3 className="mt-1 text-sm font-semibold text-slate-900">
             {g.categoryLabel}{" "}
             <span className="font-normal text-slate-500">

@@ -39,6 +39,39 @@ class Settings(BaseSettings):
     vlm_model: str = "gemini-2.0-flash"
     vlm_timeout_seconds: float = 30.0
 
+    # Reverse geocoding (OpenStreetMap Nominatim). Free, no key. Keep the
+    # request rate low and set a descriptive User-Agent per Nominatim policy.
+    nominatim_enabled: bool = True
+    nominatim_base_url: str = "https://nominatim.openstreetmap.org"
+    nominatim_user_agent: str = (
+        "CivicLens/0.1 (https://github.com/Dr-Diesel-23/CiVicLenS)"
+    )
+    nominatim_timeout_seconds: float = 8.0
+    nominatim_min_interval_seconds: float = 1.1
+
+    # Telegram bot for citizen status alerts. Leave the token empty to disable.
+    telegram_bot_token: str | None = None
+    telegram_bot_username: str | None = None
+    telegram_mode: str = "polling"  # polling | webhook | off
+    telegram_webhook_secret: str | None = None
+    telegram_poll_timeout_seconds: int = 25
+
+    # Web Push (VAPID). Generate keys with scripts/generate-vapid-keys.py.
+    vapid_public_key: str | None = None
+    vapid_private_key_b64: str | None = None
+    vapid_subject: str = "mailto:civiclens@example.com"
+
+    # Optional X/Twitter posting using OAuth 1.0a user context.
+    x_api_key: str | None = None
+    x_api_secret: str | None = None
+    x_access_token: str | None = None
+    x_access_token_secret: str | None = None
+    x_api_base_url: str = "https://api.x.com/2"
+
+    # Optional Sentry error monitoring for the API.
+    sentry_dsn: str | None = None
+    sentry_traces_sample_rate: float = 0.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -46,6 +79,23 @@ class Settings(BaseSettings):
     @property
     def vlm_enabled(self) -> bool:
         return bool(self.vlm_api_key)
+
+    @property
+    def telegram_enabled(self) -> bool:
+        return bool(self.telegram_bot_token and self.telegram_mode != "off")
+
+    @property
+    def web_push_enabled(self) -> bool:
+        return bool(self.vapid_public_key and self.vapid_private_key_b64)
+
+    @property
+    def x_enabled(self) -> bool:
+        return bool(
+            self.x_api_key
+            and self.x_api_secret
+            and self.x_access_token
+            and self.x_access_token_secret
+        )
 
 
 @lru_cache

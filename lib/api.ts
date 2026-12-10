@@ -41,6 +41,7 @@ export interface ApiReport {
   category: ApiCategory;
   department: ApiDepartment;
   locality: string;
+  address: string | null;
   description: string;
   reporter_name: string;
   status: ApiStatus;
@@ -53,6 +54,9 @@ export interface ApiReport {
   authority_remark: string;
   tagged_on_social: boolean;
   submitted_to_portal: boolean;
+  x_post_id: string | null;
+  x_post_url: string | null;
+  x_posted_at: string | null;
   created_at: string;
   updated_at: string;
   sla_hours: number;
@@ -66,6 +70,7 @@ export interface ApiUser {
   phone: string;
   role: "citizen" | "authority";
   department: ApiDepartment | null;
+  telegram_linked: boolean;
   created_at: string;
 }
 
@@ -75,11 +80,56 @@ export interface AuthResponse {
   user: ApiUser;
 }
 
+export interface ApiIntegrations {
+  reverse_geocoding: boolean;
+  telegram: boolean;
+  web_push: boolean;
+  x_posting: boolean;
+}
+
 export interface ApiMeta {
   departments: ApiDepartment[];
   categories: ApiCategory[];
   localities: string[];
   statuses: ApiStatus[];
+  integrations: ApiIntegrations;
+}
+
+export interface GeocodeResult {
+  display_name: string | null;
+  suburb: string | null;
+  neighbourhood: string | null;
+  city: string | null;
+  state: string | null;
+  postcode: string | null;
+  latitude: number;
+  longitude: number;
+  cached: boolean;
+}
+
+export interface TelegramStatus {
+  configured: boolean;
+  linked: boolean;
+  bot_username: string | null;
+  username: string | null;
+}
+
+export interface TelegramLink extends TelegramStatus {
+  deep_link: string | null;
+  code: string | null;
+  expires_at: string | null;
+}
+
+export interface PushPublicKey {
+  configured: boolean;
+  public_key: string | null;
+}
+
+export interface TweetResult {
+  posted: boolean;
+  tweet_id: string | null;
+  url: string | null;
+  text: string;
 }
 
 export interface ClassifyResult {
@@ -243,4 +293,59 @@ export function fetchMe(): Promise<ApiUser> {
 
 export function logout(): Promise<void> {
   return request<void>("/api/auth/logout", { method: "POST" });
+}
+
+export function reverseGeocode(
+  latitude: number,
+  longitude: number
+): Promise<GeocodeResult> {
+  const params = new URLSearchParams({
+    lat: latitude.toFixed(6),
+    lng: longitude.toFixed(6),
+  });
+  return request<GeocodeResult>(`/api/geo/reverse?${params.toString()}`, undefined, 15_000);
+}
+
+export function fetchTelegramStatus(): Promise<TelegramStatus> {
+  return request<TelegramStatus>("/api/telegram/status");
+}
+
+export function createTelegramLink(): Promise<TelegramLink> {
+  return request<TelegramLink>("/api/telegram/link", { method: "POST" });
+}
+
+export function unlinkTelegram(): Promise<TelegramStatus> {
+  return request<TelegramStatus>("/api/telegram/link", { method: "DELETE" });
+}
+
+export function fetchPushPublicKey(): Promise<PushPublicKey> {
+  return request<PushPublicKey>("/api/push/public-key");
+}
+
+export function savePushSubscription(subscription: PushSubscriptionJSON): Promise<void> {
+  return request<void>("/api/push/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      endpoint: subscription.endpoint,
+      keys: subscription.keys,
+    }),
+  });
+}
+
+export function deletePushSubscription(endpoint: string): Promise<void> {
+  const params = new URLSearchParams({ endpoint });
+  return request<void>(`/api/push/subscribe?${params.toString()}`, {
+    method: "DELETE",
+  });
+}
+
+export function sendTestPush(): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/push/test", { method: "POST" });
+}
+
+export function postReportToX(reportId: string): Promise<TweetResult> {
+  return request<TweetResult>(`/api/reports/${reportId}/tweet`, {
+    method: "POST",
+  }, 20_000);
 }

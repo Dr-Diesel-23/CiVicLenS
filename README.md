@@ -18,12 +18,18 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
 - **Demo auth & My reports** — sign in with a name and phone number (no OTP in this
   prototype), keep reports under your account, and filter to your own history.
 - **Map & location** — drop or drag a pin on an OpenStreetMap picker, attach GPS
-  coordinates, and auto-detect the nearest covered ward.
+  coordinates, auto-detect the nearest covered ward, and resolve a human-readable street
+  address through a cached Nominatim proxy.
+- **Status alerts** — connect a Telegram bot or enable Web Push to get a message when an
+  authority acknowledges, starts, or resolves one of your reports.
 - **Authority console** — department-scoped queue with open/overdue counts, SLA
   badges, inline remarks, and real status updates.
 - **Tracking** — searchable report list, status flow
   (`Submitted → Acknowledged → In Progress → Resolved`), audit events, and
-  one-tap "tag on X / open portal" actions.
+  one-tap "tag on X / open portal" actions. With X API keys configured, the app can also
+  post the complaint directly from the server, with the intent link as a fallback.
+- **Observability** — optional Sentry error monitoring (API + Next.js) and privacy-friendly
+  PostHog/Plausible product analytics, all disabled unless keys are present.
 - **Duplicate detection** — flags an existing open report of the same category within
   250 m when coordinates are attached.
 - **Offline-safe demo** — if the API is unreachable the UI falls back to localStorage,
@@ -44,14 +50,18 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
 
 ```
 app/                  Next.js pages (single-page reporter + tracker + authority console)
-components/           Map picker, report cards, auth dialog, authority queue
+components/           Map picker, report cards, auth dialog, authority queue, alerts panel
 lib/api.ts            Typed FastAPI client
+lib/analytics.ts      PostHog + optional Plausible wrapper (no-op without keys)
+lib/push.ts           Web Push subscription helpers
 lib/session.ts        Demo auth token + user storage
 lib/grievances.ts     Domain types, localStorage cache, API mapping
 lib/ui.ts             Status/SLA badges and formatting helpers
+instrumentation*.ts   Sentry + analytics client/server startup
+public/sw.js          Service worker for Web Push notifications
 backend/app/          FastAPI application
-  routers/            meta, auth, reports, classify
-  services/           classifier, auth tokens, storage, geo helpers
+  routers/            meta, auth, reports, classify, geo, alerts, social
+  services/           classifier, auth, storage, geo, geocode, telegram, push, X
   models.py           SQLAlchemy schema
 backend/alembic/      Migrations
 backend/tests/        pytest suite (SQLite)
@@ -124,6 +134,13 @@ Frontend `.env.local` (see `.env.example`):
 
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+
+# Optional analytics and error monitoring
+NEXT_PUBLIC_POSTHOG_KEY=
+NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+NEXT_PUBLIC_PLAUSIBLE_DOMAIN=
+NEXT_PUBLIC_SENTRY_DSN=
+NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0
 ```
 
 Backend `.env` (see `backend/.env.example`):
@@ -141,6 +158,21 @@ Backend `.env` (see `backend/.env.example`):
 | `VLM_API_KEY` | unset | Enables vision classification |
 | `VLM_BASE_URL` | Gemini OpenAI-compatible URL | Any OpenAI-compatible API |
 | `VLM_MODEL` | `gemini-2.0-flash` | Vision model name |
+| `NOMINATIM_ENABLED` | `true` | Reverse geocoding on/off |
+| `NOMINATIM_USER_AGENT` | CivicLens URL | Required identification for Nominatim |
+| `NOMINATIM_MIN_INTERVAL_SECONDS` | `1.1` | Outbound rate limit (~1 req/sec) |
+| `TELEGRAM_BOT_TOKEN` | unset | Enables Telegram status alerts |
+| `TELEGRAM_BOT_USERNAME` | unset | Optional; avoids a `getMe` call |
+| `TELEGRAM_MODE` | `polling` | `polling`, `webhook`, or `off` |
+| `TELEGRAM_WEBHOOK_SECRET` | unset | Validates Telegram's secret header in webhook mode |
+| `VAPID_PUBLIC_KEY` | unset | Web Push public key |
+| `VAPID_PRIVATE_KEY_B64` | unset | Base64 PEM of the Web Push private key |
+| `VAPID_SUBJECT` | `mailto:civiclens@example.com` | VAPID contact |
+| `X_API_KEY` | unset | X OAuth 1.0a consumer key |
+| `X_API_SECRET` | unset | X OAuth 1.0a consumer secret |
+| `X_ACCESS_TOKEN` | unset | X user access token (write permission) |
+| `X_ACCESS_TOKEN_SECRET` | unset | X user access token secret |
+| `SENTRY_DSN` | unset | API error monitoring |
 
 ### Enabling real image classification
 
@@ -149,20 +181,103 @@ restart the API. The classifier asks the model for strict JSON and validates it 
 use; any failure falls back to the keyword classifier. The UI shows which engine ran and
 the confidence score.
 
+## Integrations
+
+Every integration is optional and degrades gracefully. The API marks which ones are live
+in `GET /api/health` and `GET /api/meta` (`integrations`), and the UI hides or explains
+controls that the server cannot serve.
+
+### Reverse geocoding (Nominatim)
+
+Works with no key. The browser calls `GET /api/geo/reverse?lat=&lng=`; FastAPI identifies
+itself with `NOMINATIM_USER_AGENT`, waits at least 1.1 seconds between outbound calls, and
+stores each result in the `geocode_cache` table keyed to ~11 m precision. The address is
+shown under the map pin and saved on the report. Set `NOMINATIM_ENABLED=false` to disable
+the feature and skip the UI panel.
+
+### Telegram alerts
+
+1. In Telegram, message `@BotFather` and run `/newbot`; copy the bot token.
+2. Set `TELEGRAM_BOT_TOKEN` (and optionally `TELEGRAM_BOT_USERNAME`) in `backend/.env`,
+   then restart the API.
+3. Sign in as a citizen → **My reports** → **Status alerts** → **Connect Telegram**.
+4. Press **Start** in the bot; the API confirms the chat and from then on sends a message
+   whenever that reporter's report changes status. `/stop` disconnects.
+
+`TELEGRAM_MODE=polling` is the default and works on localhost. On a public deployment,
+set `TELEGRAM_MODE=webhook`, configure `TELEGRAM_WEBHOOK_SECRET`, and point Telegram at
+`https://your-api.example.com/api/telegram/webhook` (the secret is sent in
+`X-Telegram-Bot-Api-Secret-Token`).
+
+### Web Push
+
+```powershell
+cd backend
+.venv\Scripts\python.exe scripts\generate-vapid-keys.py
+```
+
+Paste both printed lines into `backend/.env` and restart the API. Sign in → **My reports**
+→ **Status alerts** → **Enable on this device**, then use **Send test**. Subscriptions are
+stored per user/device in `push_subscriptions`; expired endpoints are pruned
+automatically. Browsers require localhost or HTTPS, and the user must grant notification
+permission.
+
+### X / Twitter posting
+
+The default experience is a pre-filled intent link that opens X in a new tab. To allow
+direct posting from CivicLens:
+
+1. Create an app at [developer.x.com](https://developer.x.com) with **read and write**
+   permission and OAuth 1.0a user context.
+2. Put `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, and `X_ACCESS_TOKEN_SECRET` in
+   `backend/.env` and restart the API.
+3. Sign in as the reporter and use **Post to X from CivicLens** on the confirmation card.
+
+The four credentials stay server-side; the browser only calls
+`POST /api/reports/{id}/tweet`. Posting is idempotent per report (the stored post ID is
+returned instead of tweeting twice). X's API requires a paid tier for write access; without
+keys the endpoint returns 503 and the intent link remains available.
+
+### Sentry
+
+- **API:** set `SENTRY_DSN` in `backend/.env`; FastAPI initializes Sentry before serving.
+- **Web:** set `NEXT_PUBLIC_SENTRY_DSN` for the browser and `SENTRY_DSN` for Next.js
+  server/edge instrumentation. When a DSN is present, `next.config.ts` wraps the build with
+  `withSentryConfig`; source-map upload stays disabled by default for a simple demo.
+- `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` / `SENTRY_TRACES_SAMPLE_RATE` default to `0`.
+
+### PostHog / Plausible
+
+Set `NEXT_PUBLIC_POSTHOG_KEY` (and optionally `NEXT_PUBLIC_POSTHOG_HOST`) to send product
+events (report submitted, AI suggestion used, sign-in, status update, alert enablement,
+X post). Session recording and autocapture are off. Plausible is supported instead of or
+alongside PostHog: set `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` and the official script is injected.
+Both are no-ops when unconfigured, and analytics failures never block the app.
+
 ## API
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/health` | Liveness + classifier mode |
-| `GET` | `/api/meta` | Departments, categories, localities, statuses |
+| `GET` | `/api/health` | Liveness, classifier mode, live integrations |
+| `GET` | `/api/meta` | Departments, categories, localities, statuses, integrations |
 | `POST` | `/api/auth/login` | Demo sign-in (`name`, `phone`, optional `role`, `department_id`, `access_code`) |
 | `GET` | `/api/auth/me` | Current user from `Authorization: Bearer <token>` |
 | `POST` | `/api/auth/logout` | Client-side sign-out acknowledgement |
+| `GET` | `/api/geo/reverse` | Cached Nominatim reverse geocode (`lat`, `lng`) |
+| `GET` | `/api/telegram/status` | Telegram link state for the signed-in user |
+| `POST` | `/api/telegram/link` | Create a short-lived Telegram deep-link/code |
+| `DELETE` | `/api/telegram/link` | Disconnect Telegram |
+| `POST` | `/api/telegram/webhook` | Telegram updates (secret-header protected in webhook mode) |
+| `GET` | `/api/push/public-key` | VAPID public key for the browser |
+| `POST` | `/api/push/subscribe` | Store a Web Push subscription |
+| `DELETE` | `/api/push/subscribe?endpoint=` | Remove a subscription |
+| `POST` | `/api/push/test` | Send a test push to the signed-in user's devices |
 | `GET` | `/api/reports` | List/filter by `status`, `q`, `mine`, `department_id`, `overdue`, `limit`, `offset` |
-| `POST` | `/api/reports` | Multipart create (fields + optional `image`) |
+| `POST` | `/api/reports` | Multipart create (fields + optional `image`, `address`) |
 | `GET` | `/api/reports/{id}` | Single report |
 | `PATCH` | `/api/reports/{id}/status` | Authority-only: set/advance status within your department |
 | `PATCH` | `/api/reports/{id}/actions` | Mark X tag / portal submission |
+| `POST` | `/api/reports/{id}/tweet` | Reporter-only: post to X when credentials are configured |
 | `POST` | `/api/classify` | Multipart image and/or text → structured suggestion |
 
 Example:
@@ -178,11 +293,14 @@ curl -X POST http://localhost:8000/api/reports \
 
 ## Database
 
-Four tables: `departments`, `categories`, `reports`, `status_events` — plus `users` for the
-demo auth layer. `reports` stores the image URL/hash, AI suggestion metadata, coordinates,
-authority remark, optional `user_id` owner, and action flags; `status_events` is the audit
-trail. SLA targets are derived per category (water/power 24h, traffic 12h, garbage 48h,
-potholes/streetlight 72h). Migrations live in `backend/alembic/versions`.
+Seven tables: `departments`, `categories`, `reports`, `status_events`, `users`,
+`push_subscriptions`, and `geocode_cache`. `reports` stores the image URL/hash, AI
+suggestion metadata, coordinates, street address, authority remark, optional `user_id`
+owner, action flags, and X post metadata; `status_events` is the audit trail.
+`users` also holds Telegram link state, `push_subscriptions` holds one row per device, and
+`geocode_cache` caches Nominatim responses. SLA targets are derived per category
+(water/power 24h, traffic 12h, garbage 48h, potholes/streetlight 72h). Migrations live in
+`backend/alembic/versions`.
 
 ```bash
 cd backend
@@ -193,7 +311,7 @@ cd backend
 
 ```bash
 cd backend
-.venv\Scripts\python.exe -m pytest        # 10 API tests, SQLite
+.venv\Scripts\python.exe -m pytest        # 15 API tests, SQLite
 cd ..
 node .\node_modules\typescript\bin\tsc --noEmit
 npm run build
@@ -204,6 +322,6 @@ npm run build
 - Real authority integration (email/WhatsApp/portal APIs) and production identity (phone OTP).
 - Object storage (S3/R2/MinIO) with presigned uploads and image moderation.
 - PostGIS spatial index + clustering for duplicates and heatmaps.
-- SLA escalation jobs, push/email notifications, and reporter profiles.
+- SLA escalation jobs plus email/WhatsApp notification channels.
 - Kannada/Hindi localisation and offline upload queue.
 - Model evaluation harness comparing the VLM against the keyword baseline.

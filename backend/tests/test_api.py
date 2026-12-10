@@ -254,3 +254,105 @@ def test_report_sla_fields_and_department_filter(client):
     assert any(
         item["id"] == created["id"] for item in filtered.json()["items"]
     )
+
+
+def test_integration_meta_and_geocode_disabled(client):
+    payload = client.get("/api/meta").json()
+    assert payload["integrations"] == {
+        "reverse_geocoding": False,
+        "telegram": False,
+        "web_push": False,
+        "x_posting": False,
+    }
+
+    health = client.get("/api/health").json()
+    assert health["integrations"]["reverse_geocoding"] is False
+
+    response = client.get("/api/geo/reverse?lat=12.9352&lng=77.6245")
+    assert response.status_code == 503
+    assert "disabled" in response.json()["detail"].lower()
+
+    push = client.get("/api/push/public-key")
+    assert push.status_code == 200
+    assert push.json() == {"configured": False, "public_key": None}
+
+
+def test_report_address_and_social_fields(client):
+    login = _login(client, "9876500020", "Address Tester")
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    created = client.post(
+        "/api/reports",
+        headers=headers,
+        data={
+            "category_id": "potholes",
+            "locality": "Koramangala",
+            "address": "41, Mahayogi Vemana Road, Koramangala 4th Block",
+            "description": "A pothole is right outside the cafe entrance.",
+            "latitude": "12.9352",
+            "longitude": "77.6245",
+        },
+    )
+    assert created.status_code == 201, created.text
+    report = created.json()["report"]
+    assert report["address"] == "41, Mahayogi Vemana Road, Koramangala 4th Block"
+    assert report["x_post_id"] is None
+    assert report["x_post_url"] is None
+    assert report["tagged_on_social"] is False
+
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.json()["telegram_linked"] is False
+
+
+def test_alert_and_x_endpoints_are_authenticated(client):
+    owner = _login(client, "9876500021", "Owner")
+    owner_headers = {"Authorization": f"Bearer {owner.json()['access_token']}"}
+    report = client.post(
+        "/api/reports",
+        headers=owner_headers,
+        data={
+            "category_id": "garbage",
+            "locality": "BTM Layout",
+            "description": "Overflowing bin near the bus stand.",
+        },
+    ).json()["report"]
+
+    assert client.get("/api/telegram/status").status_code == 401
+    assert client.post("/api/telegram/link").status_code == 401
+    assert (
+        client.post(
+            "/api/push/subscribe",
+            json={
+                "endpoint": "https://push.example.com/subscription/abc",
+                "keys": {"p256dh": "x" * 20, "auth": "y" * 10},
+            },
+        ).status_code
+        == 401
+    )
+    assert client.post(f"/api/reports/{report['id']}/tweet").status_code == 401
+
+    other = _login(client, "9876500022", "Other")
+    other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+
+    assert client.post(f"/api/reports/{report['id']}/tweet", headers=other_headers).status_code == 403
+
+    tweet = client.post(f"/api/reports/{report['id']}/tweet", headers=owner_headers)
+    assert tweet.status_code == 503
+    assert "not configured" in tweet.json()["detail"]
+
+    status = client.get("/api/telegram/status", headers=owner_headers)
+    assert status.status_code == 200
+    assert status.json()["configured"] is False
+
+    link = client.post("/api/telegram/link", headers=owner_headers)
+    assert link.status_code == 503
+
+    push = client.post(
+        "/api/push/subscribe",
+        headers=owner_headers,
+        json={
+            "endpoint": "https://push.example.com/subscription/abc",
+            "keys": {"p256dh": "x" * 20, "auth": "y" * 10},
+        },
+    )
+    assert push.status_code == 503

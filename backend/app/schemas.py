@@ -39,6 +39,7 @@ class ReportOut(BaseModel):
     category: CategoryOut
     department: DepartmentOut
     locality: str
+    address: str | None = None
     description: str
     reporter_name: str
     status: Status
@@ -51,8 +52,17 @@ class ReportOut(BaseModel):
     authority_remark: str
     tagged_on_social: bool
     submitted_to_portal: bool
+    x_post_id: str | None = None
+    x_posted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def x_post_url(self) -> str | None:
+        if not self.x_post_id:
+            return None
+        return f"https://x.com/i/web/status/{self.x_post_id}"
 
     @computed_field
     @property
@@ -109,11 +119,73 @@ class ClassifyOut(BaseModel):
     notes: str | None = None
 
 
+class IntegrationsOut(BaseModel):
+    reverse_geocoding: bool = True
+    telegram: bool = False
+    web_push: bool = False
+    x_posting: bool = False
+
+
 class MetaOut(BaseModel):
     departments: list[DepartmentOut]
     categories: list[CategoryOut]
     localities: list[str]
     statuses: list[str]
+    integrations: IntegrationsOut = Field(default_factory=IntegrationsOut)
+
+
+class GeocodeOut(BaseModel):
+    display_name: str | None = None
+    suburb: str | None = None
+    neighbourhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postcode: str | None = None
+    latitude: float
+    longitude: float
+    cached: bool = False
+
+
+class TelegramStatusOut(BaseModel):
+    configured: bool
+    linked: bool
+    bot_username: str | None = None
+    username: str | None = None
+
+
+class TelegramLinkOut(BaseModel):
+    configured: bool
+    linked: bool
+    bot_username: str | None = None
+    deep_link: str | None = None
+    code: str | None = None
+    expires_at: datetime | None = None
+
+
+class PushKeysIn(BaseModel):
+    p256dh: str = Field(min_length=10, max_length=200)
+    auth: str = Field(min_length=4, max_length=64)
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+    keys: PushKeysIn
+
+
+class PushPublicKeyOut(BaseModel):
+    configured: bool
+    public_key: str | None = None
+
+
+class PushSubscribeOut(BaseModel):
+    ok: bool = True
+
+
+class TweetOut(BaseModel):
+    posted: bool
+    tweet_id: str | None = None
+    url: str | None = None
+    text: str
 
 
 class LoginRequest(BaseModel):
@@ -132,6 +204,12 @@ class UserOut(BaseModel):
     role: str
     department: DepartmentOut | None = None
     created_at: datetime
+    telegram_chat_id: str | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def telegram_linked(self) -> bool:
+        return bool(self.telegram_chat_id)
 
 
 class AuthResponse(BaseModel):
