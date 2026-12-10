@@ -21,6 +21,9 @@ services:
       DATABASE_URL: postgresql+psycopg://civiclens:civiclens@db:5432/civiclens
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       SEED_DEMO: "true"
+      AUTHORITY_ACCESS_CODE: ${AUTHORITY_ACCESS_CODE:-CIVIC-AUTH}
+      AUTH_TOKEN_TTL_DAYS: ${AUTH_TOKEN_TTL_DAYS:-30}
+      AUTH_SECRET: ${AUTH_SECRET:-change-this-demo-secret}
       VLM_API_KEY: ${VLM_API_KEY:-}
       VLM_BASE_URL: ${VLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
       VLM_MODEL: ${VLM_MODEL:-gemini-2.0-flash}

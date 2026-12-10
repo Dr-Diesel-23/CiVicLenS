@@ -1,7 +1,9 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from .constants import SLA_HOURS
 
 Status = Literal["Submitted", "Acknowledged", "In Progress", "Resolved"]
 
@@ -33,6 +35,7 @@ class ReportOut(BaseModel):
 
     id: str
     tracking_number: str
+    user_id: str | None = None
     category: CategoryOut
     department: DepartmentOut
     locality: str
@@ -50,6 +53,26 @@ class ReportOut(BaseModel):
     submitted_to_portal: bool
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def sla_hours(self) -> int:
+        return SLA_HOURS.get(self.category.id, 72)
+
+    @computed_field
+    @property
+    def sla_due_at(self) -> datetime:
+        created = self.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        return created + timedelta(hours=self.sla_hours)
+
+    @computed_field
+    @property
+    def is_overdue(self) -> bool:
+        if self.status == "Resolved":
+            return False
+        return datetime.now(timezone.utc) > self.sla_due_at
 
 
 class ReportList(BaseModel):
@@ -91,3 +114,27 @@ class MetaOut(BaseModel):
     categories: list[CategoryOut]
     localities: list[str]
     statuses: list[str]
+
+
+class LoginRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=8, max_length=20)
+    authority_code: str | None = Field(default=None, max_length=64)
+    department_id: str | None = Field(default=None, max_length=32)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    phone: str
+    role: str
+    department: DepartmentOut | None = None
+    created_at: datetime
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut

@@ -123,3 +123,83 @@ def test_rejects_non_image_upload(client):
         files={"image": ("notes.txt", b"not an image", "text/plain")},
     )
     assert response.status_code == 415
+
+
+def _login(client, phone: str, name: str = "Test User", **extra):
+    return client.post(
+        "/api/auth/login",
+        json={"name": name, "phone": phone, **extra},
+    )
+
+
+def test_login_and_my_reports(client):
+    login = _login(client, "9876500001", "Asha")
+    assert login.status_code == 200, login.text
+    payload = login.json()
+    assert payload["user"]["role"] == "citizen"
+    token = payload["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["phone"] == "9876500001"
+
+    created = client.post(
+        "/api/reports",
+        headers=headers,
+        data={
+            "category_id": "water",
+            "locality": "Indiranagar",
+            "description": "No water since morning on 12th Main.",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["report"]["user_id"] == payload["user"]["id"]
+    assert created.json()["report"]["reporter_name"] == "Asha"
+
+    mine = client.get("/api/reports?mine=true", headers=headers)
+    assert mine.status_code == 200
+    assert {item["id"] for item in mine.json()["items"]} == {
+        created.json()["report"]["id"]
+    }
+
+    anonymous = client.get("/api/reports?mine=true")
+    assert anonymous.status_code == 401
+
+
+def test_authority_login_requires_valid_code(client):
+    wrong = _login(client, "9876500002", "Inspector", authority_code="NOPE")
+    assert wrong.status_code == 401
+
+    ok = _login(
+        client,
+        "9876500002",
+        "Inspector",
+        authority_code="CIVIC-AUTH",
+        department_id="bbmp",
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["user"]["role"] == "authority"
+    assert ok.json()["user"]["department"]["short_name"] == "BBMP"
+
+
+def test_report_sla_fields_and_department_filter(client):
+    created = client.post(
+        "/api/reports",
+        data={
+            "category_id": "traffic",
+            "locality": "Marathahalli",
+            "description": "Signal is dead at the junction, traffic is backing up.",
+        },
+    ).json()["report"]
+
+    assert created["sla_hours"] == 12
+    assert created["sla_due_at"] > created["created_at"]
+    assert created["is_overdue"] is False
+
+    filtered = client.get("/api/reports?department_id=btp")
+    assert filtered.status_code == 200
+    assert all(item["department"]["id"] == "btp" for item in filtered.json()["items"])
+    assert any(
+        item["id"] == created["id"] for item in filtered.json()["items"]
+    )

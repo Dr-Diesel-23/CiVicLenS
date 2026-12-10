@@ -15,6 +15,12 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
   vision model; falls back to a deterministic keyword classifier when no key is set.
 - **Department routing** — every category maps to an authority with an X handle,
   helpline, and official portal.
+- **Demo auth & My reports** — sign in with a name and phone number (no OTP in this
+  prototype), keep reports under your account, and filter to your own history.
+- **Map & location** — drop or drag a pin on an OpenStreetMap picker, attach GPS
+  coordinates, and auto-detect the nearest covered ward.
+- **Authority console** — department-scoped queue with open/overdue counts, SLA
+  badges, inline remarks, and real status updates.
 - **Tracking** — searchable report list, status flow
   (`Submitted → Acknowledged → In Progress → Resolved`), audit events, and
   one-tap "tag on X / open portal" actions.
@@ -37,12 +43,15 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
 ## Repository layout
 
 ```
-app/                  Next.js pages (single-page reporter + tracker)
+app/                  Next.js pages (single-page reporter + tracker + authority console)
+components/           Map picker, report cards, auth dialog, authority queue
 lib/api.ts            Typed FastAPI client
+lib/session.ts        Demo auth token + user storage
 lib/grievances.ts     Domain types, localStorage cache, API mapping
+lib/ui.ts             Status/SLA badges and formatting helpers
 backend/app/          FastAPI application
-  routers/            meta, reports, classify
-  services/           classifier, storage, geo helpers
+  routers/            meta, auth, reports, classify
+  services/           classifier, auth tokens, storage, geo helpers
   models.py           SQLAlchemy schema
 backend/alembic/      Migrations
 backend/tests/        pytest suite (SQLite)
@@ -93,6 +102,19 @@ http://localhost:8000/docs.
 > drive/venv location (for example `%LOCALAPPDATA%\CivicLens\venv`) or disable Smart App
 > Control for the dev machine.
 
+## Demo accounts
+
+The prototype uses a name + phone number instead of SMS/OTP. Any phone number creates or
+restores an account.
+
+| Role | How to sign in | What it unlocks |
+|---|---|---|
+| Citizen | **Sign in → Citizen**, any name and phone | My reports, report ownership |
+| Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH` | Department queue, SLA/overdue view, status updates |
+
+The authority code is configurable with `AUTHORITY_ACCESS_CODE`. Signed-in reports are
+attached to the account; anonymous reports remain trackable by tracking number.
+
 ## Configuration
 
 Frontend `.env.local` (see `.env.example`):
@@ -110,6 +132,9 @@ Backend `.env` (see `backend/.env.example`):
 | `MEDIA_DIR` | `media` | Upload directory |
 | `MAX_UPLOAD_BYTES` | `8388608` | 8 MB image limit |
 | `SEED_DEMO` | `true` | Insert demo reports on first boot |
+| `AUTHORITY_ACCESS_CODE` | `CIVIC-AUTH` | Shared code required for authority sign-in |
+| `AUTH_TOKEN_TTL_DAYS` | `30` | Demo bearer-token lifetime |
+| `AUTH_SECRET` | `change-this-demo-secret` | HMAC secret for demo tokens — change before deploying |
 | `VLM_API_KEY` | unset | Enables vision classification |
 | `VLM_BASE_URL` | Gemini OpenAI-compatible URL | Any OpenAI-compatible API |
 | `VLM_MODEL` | `gemini-2.0-flash` | Vision model name |
@@ -127,7 +152,10 @@ the confidence score.
 |---|---|---|
 | `GET` | `/api/health` | Liveness + classifier mode |
 | `GET` | `/api/meta` | Departments, categories, localities, statuses |
-| `GET` | `/api/reports` | List/filter by `status`, `q`, `limit`, `offset` |
+| `POST` | `/api/auth/login` | Demo sign-in (`name`, `phone`, optional `role`, `department_id`, `access_code`) |
+| `GET` | `/api/auth/me` | Current user from `Authorization: Bearer <token>` |
+| `POST` | `/api/auth/logout` | Client-side sign-out acknowledgement |
+| `GET` | `/api/reports` | List/filter by `status`, `q`, `mine`, `department_id`, `overdue`, `limit`, `offset` |
 | `POST` | `/api/reports` | Multipart create (fields + optional `image`) |
 | `GET` | `/api/reports/{id}` | Single report |
 | `PATCH` | `/api/reports/{id}/status` | Set or advance status, logs an event |
@@ -147,9 +175,11 @@ curl -X POST http://localhost:8000/api/reports \
 
 ## Database
 
-Four tables: `departments`, `categories`, `reports`, `status_events`. `reports` stores
-the image URL/hash, AI suggestion metadata, coordinates, authority remark, and action
-flags; `status_events` is the audit trail. Migrations live in `backend/alembic/versions`.
+Four tables: `departments`, `categories`, `reports`, `status_events` — plus `users` for the
+demo auth layer. `reports` stores the image URL/hash, AI suggestion metadata, coordinates,
+authority remark, optional `user_id` owner, and action flags; `status_events` is the audit
+trail. SLA targets are derived per category (water/power 24h, traffic 12h, garbage 48h,
+potholes/streetlight 72h). Migrations live in `backend/alembic/versions`.
 
 ```bash
 cd backend
@@ -160,7 +190,7 @@ cd backend
 
 ```bash
 cd backend
-.venv\Scripts\python.exe -m pytest        # 6 API tests, SQLite
+.venv\Scripts\python.exe -m pytest        # 10 API tests, SQLite
 cd ..
 node .\node_modules\typescript\bin\tsc --noEmit
 npm run build
@@ -168,9 +198,9 @@ npm run build
 
 ## Roadmap
 
-- Real authority integration (email/WhatsApp/portal APIs) and an authority dashboard.
+- Real authority integration (email/WhatsApp/portal APIs) and production identity (phone OTP).
 - Object storage (S3/R2/MinIO) with presigned uploads and image moderation.
 - PostGIS spatial index + clustering for duplicates and heatmaps.
-- Auth (phone OTP), reporter profiles, notifications, and SLA escalation.
+- SLA escalation jobs, push/email notifications, and reporter profiles.
 - Kannada/Hindi localisation and offline upload queue.
 - Model evaluation harness comparing the VLM against the keyword baseline.

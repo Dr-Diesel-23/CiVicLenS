@@ -10,6 +10,7 @@ export type GrievanceStatus =
 export interface Grievance {
   id: string;
   trackingNumber: string;
+  ownerId?: string | null;
   categoryId: string;
   categoryLabel: string;
   authority: Authority;
@@ -26,6 +27,11 @@ export interface Grievance {
   aiConfidence?: number;
   aiSummary?: string;
   severity?: "low" | "medium" | "high";
+  latitude?: number | null;
+  longitude?: number | null;
+  slaHours?: number;
+  slaDueAt?: string;
+  isOverdue?: boolean;
 }
 
 const STORAGE_KEY = "civiclens_blr_grievances_v1";
@@ -158,6 +164,7 @@ export function fromApiReport(report: ApiReport): Grievance {
   return {
     id: report.id,
     trackingNumber: report.tracking_number,
+    ownerId: report.user_id,
     categoryId: report.category.id,
     categoryLabel: report.category.label,
     authority: {
@@ -181,5 +188,10 @@ export function fromApiReport(report: ApiReport): Grievance {
     imageUrl: mediaUrl(report.image_url) ?? undefined,
     aiConfidence: report.ai_confidence ?? undefined,
     aiSummary: report.ai_summary ?? undefined,
+    latitude: report.latitude,
+    longitude: report.longitude,
+    slaHours: report.sla_hours,
+    slaDueAt: report.sla_due_at,
+    isOverdue: report.is_overdue,
   };
 }

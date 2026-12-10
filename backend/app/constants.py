@@ -108,6 +108,16 @@ REMARK_BY_STATUS = {
     "Resolved": "Issue resolved and closed by {authority}.",
 }
 
+# Service-level targets used by the authority console for overdue badges.
+SLA_HOURS = {
+    "water": 24,
+    "power": 24,
+    "traffic": 12,
+    "garbage": 48,
+    "potholes": 72,
+    "streetlight": 72,
+}
+
 
 def next_status(current: str) -> str:
     try:

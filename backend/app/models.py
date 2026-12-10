@@ -40,12 +40,34 @@ class Category(Base):
     reports: Mapped[list["Report"]] = relationship(back_populates="category")
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False, unique=True, index=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="citizen")
+    department_id: Mapped[str | None] = mapped_column(
+        ForeignKey("departments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    department: Mapped[Department | None] = relationship()
+    reports: Mapped[list["Report"]] = relationship(back_populates="owner")
+
+
 class Report(Base):
     __tablename__ = "reports"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     tracking_number: Mapped[str] = mapped_column(
         String(32), nullable=False, unique=True, index=True
+    )
+
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
     category_id: Mapped[str] = mapped_column(
@@ -88,11 +110,16 @@ class Report(Base):
 
     category: Mapped[Category] = relationship(back_populates="reports")
     department: Mapped[Department] = relationship(back_populates="reports")
+    owner: Mapped["User | None"] = relationship(back_populates="reports")
     events: Mapped[list["StatusEvent"]] = relationship(
         back_populates="report",
         cascade="all, delete-orphan",
         order_by="StatusEvent.created_at",
     )
+
+    @property
+    def owner_id(self) -> str | None:
+        return self.user_id
 
 
 class StatusEvent(Base):

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import Base, SessionLocal, engine
-from .routers import classify, meta, reports
+from .routers import auth, classify, meta, reports
 from .seed import seed_demo_reports, seed_reference_data
 
 logging.basicConfig(level=logging.INFO)
@@ -48,6 +48,7 @@ app.add_middleware(
 )
 
 app.include_router(meta.router)
+app.include_router(auth.router)
 app.include_router(reports.router)
 app.include_router(classify.router)
 

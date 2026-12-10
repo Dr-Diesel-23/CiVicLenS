@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     seed_demo: bool = True
     auto_create_tables: bool = True
 
+    # Demo auth: no SMS/OTP. Authority accounts also need this shared code.
+    authority_access_code: str = "CIVIC-AUTH"
+    auth_token_ttl_days: int = 30
+    auth_secret: str = "civiclens-dev-secret-change-me"
+
     # Optional OpenAI-compatible vision model. Without a key the API falls back
     # to a deterministic keyword classifier so the demo always works offline.
     vlm_api_key: str | None = None

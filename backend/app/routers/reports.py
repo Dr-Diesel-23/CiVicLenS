@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..constants import REMARK_BY_STATUS, STATUSES, next_status
 from ..database import get_db
-from ..models import Category, Report, StatusEvent
+from ..models import Category, Report, StatusEvent, User
 from ..schemas import (
     ActionUpdate,
     CreateReportResponse,
@@ -16,6 +16,7 @@ from ..schemas import (
     ReportOut,
     StatusUpdate,
 )
+from ..services.auth import get_optional_user
 from ..services.geo import haversine_meters
 from ..services.storage import delete_report_image, save_report_image
 
@@ -97,12 +98,25 @@ def _find_duplicate(
 @router.get("", response_model=ReportList)
 def list_reports(
     db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
     status: str | None = Query(default=None),
     q: str | None = Query(default=None, max_length=200),
+    mine: bool = Query(default=False),
+    department_id: str | None = Query(default=None),
+    overdue: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> ReportList:
+    if mine and user is None:
+        raise HTTPException(status_code=401, detail="Sign in to see your reports.")
+
     query = _report_query()
+
+    if mine and user is not None:
+        query = query.where(Report.user_id == user.id)
+
+    if department_id:
+        query = query.where(Report.department_id == department_id)
 
     if status:
         if status not in STATUSES:
@@ -123,7 +137,13 @@ def list_reports(
     items = db.scalars(
         query.order_by(Report.created_at.desc()).offset(offset).limit(limit)
     ).all()
-    return ReportList(items=list(items), total=total)
+    result = [ReportOut.model_validate(report) for report in items]
+
+    if overdue:
+        result = [report for report in result if report.is_overdue]
+        total = len(result)
+
+    return ReportList(items=result, total=total)
 
 
 @router.post("", response_model=CreateReportResponse, status_code=201)
@@ -138,6 +158,7 @@ async def create_report(
     ai_confidence: float | None = Form(default=None),
     ai_summary: str | None = Form(default=None),
     image: UploadFile | None = File(default=None),
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> CreateReportResponse:
     category = db.get(Category, category_id)
@@ -164,11 +185,14 @@ async def create_report(
     report = Report(
         id=__import__("uuid").uuid4().hex,
         tracking_number=_generate_tracking_number(db),
+        user_id=user.id if user else None,
         category_id=category.id,
         department_id=category.department_id,
         locality=locality.strip(),
         description=description.strip(),
-        reporter_name=reporter_name.strip() or "Bengaluru Citizen",
+        reporter_name=reporter_name.strip()
+        or (user.name if user else "")
+        or "Bengaluru Citizen",
         status="Submitted",
         latitude=latitude,
         longitude=longitude,
