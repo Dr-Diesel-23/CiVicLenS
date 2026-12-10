@@ -195,6 +195,28 @@ class LoginRequest(BaseModel):
     department_id: str | None = Field(default=None, max_length=32)
 
 
+class OtpRequestIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=8, max_length=20)
+    authority_code: str | None = Field(default=None, max_length=64)
+    department_id: str | None = Field(default=None, max_length=32)
+
+
+class OtpRequestOut(BaseModel):
+    challenge_id: str
+    phone_masked: str
+    expires_in: int
+    resend_in: int
+    delivery: str
+    debug_code: str | None = None
+
+
+class OtpVerifyIn(BaseModel):
+    challenge_id: str = Field(min_length=8, max_length=64)
+    phone: str = Field(min_length=8, max_length=20)
+    code: str = Field(min_length=4, max_length=8)
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -269,6 +269,47 @@ export function updateReportActions(
   });
 }
 
+export interface OtpRequestOut {
+  challenge_id: string;
+  phone_masked: string;
+  expires_in: number;
+  resend_in: number;
+  delivery: string;
+  debug_code: string | null;
+}
+
+export interface OtpVerifyIn {
+  challenge_id: string;
+  phone: string;
+  code: string;
+}
+
+export function requestOtp(input: {
+  name: string;
+  phone: string;
+  authorityCode?: string;
+  departmentId?: string;
+}): Promise<OtpRequestOut> {
+  return request<OtpRequestOut>("/api/auth/otp/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: input.name,
+      phone: input.phone,
+      authority_code: input.authorityCode || null,
+      department_id: input.departmentId || null,
+    }),
+  });
+}
+
+export function verifyOtp(input: OtpVerifyIn): Promise<AuthResponse> {
+  return request<AuthResponse>("/api/auth/otp/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 export function login(input: {
   name: string;
   phone: string;

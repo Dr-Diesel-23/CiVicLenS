@@ -27,10 +27,27 @@ class Settings(BaseSettings):
     seed_demo: bool = True
     auto_create_tables: bool = True
 
-    # Demo auth: no SMS/OTP. Authority accounts also need this shared code.
+    # OTP authentication. Authority accounts also need this shared code.
     authority_access_code: str = "CIVIC-AUTH"
     auth_token_ttl_days: int = 30
     auth_secret: str = "civiclens-dev-secret-change-me"
+    allow_legacy_login: bool = False
+
+    # OTP delivery. "console" prints the code to the API log and, in
+    # development, returns it to the UI so the demo works without an SMS
+    # provider. "twilio" sends a real SMS when the credentials below are set.
+    otp_delivery: str = "console"  # console | twilio
+    otp_debug_return: bool = True
+    otp_ttl_seconds: int = 300
+    otp_resend_seconds: int = 30
+    otp_max_attempts: int = 5
+    otp_max_per_hour: int = 6
+    otp_length: int = 6
+    otp_country_code: str = "+91"
+    twilio_account_sid: str | None = None
+    twilio_auth_token: str | None = None
+    twilio_from_number: str | None = None
+    twilio_messaging_service_sid: str | None = None
 
     # Optional OpenAI-compatible vision model. Without a key the API falls back
     # to a deterministic keyword classifier so the demo always works offline.
@@ -95,6 +112,24 @@ class Settings(BaseSettings):
             and self.x_api_secret
             and self.x_access_token
             and self.x_access_token_secret
+        )
+
+    @property
+    def otp_debug_code_enabled(self) -> bool:
+        """Return the OTP to the browser only for local console demos."""
+        return (
+            self.otp_debug_return
+            and self.environment != "production"
+            and self.otp_delivery == "console"
+        )
+
+    @property
+    def twilio_enabled(self) -> bool:
+        return bool(
+            self.otp_delivery == "twilio"
+            and self.twilio_account_sid
+            and self.twilio_auth_token
+            and (self.twilio_from_number or self.twilio_messaging_service_sid)
         )
 
 

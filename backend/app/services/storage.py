@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from io import BytesIO
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from ..config import settings
 
@@ -20,6 +22,7 @@ MAGIC_SIGNATURES = (
 )
 
 MAX_IMAGE_BYTES = settings.max_upload_bytes
+MAX_IMAGE_PIXELS = 40_000_000
 REPORT_DIR = settings.media_dir / "reports"
 
 
@@ -32,8 +35,47 @@ def _detect_extension(data: bytes, declared_type: str | None) -> str | None:
     return ALLOWED_TYPES.get(declared_type or "")
 
 
+def _sanitize_image(data: bytes, extension: str) -> bytes:
+    """Re-encode an upload, applying orientation and removing all metadata."""
+    try:
+        with Image.open(BytesIO(data)) as source:
+            if source.width * source.height > MAX_IMAGE_PIXELS:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Image dimensions are too large (over 40 megapixels).",
+                )
+            image = ImageOps.exif_transpose(source)
+            image.info = {}
+            output = BytesIO()
+
+            if extension == ".jpg":
+                if image.mode in {"RGBA", "LA"}:
+                    background = Image.new("RGB", image.size, (255, 255, 255))
+                    background.paste(image, mask=image.getchannel("A"))
+                    image = background
+                else:
+                    image = image.convert("RGB")
+                image.save(output, format="JPEG", quality=90, optimize=True)
+            elif extension == ".png":
+                if image.mode not in {"RGB", "RGBA"}:
+                    image = image.convert("RGBA" if "A" in image.mode else "RGB")
+                image.save(output, format="PNG", optimize=True)
+            else:
+                image = image.convert("RGB")
+                image.save(output, format="WEBP", quality=90, method=6)
+
+            return output.getvalue()
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=415,
+            detail="That file is not a valid JPEG, PNG, or WebP image.",
+        ) from exc
+
+
 async def save_report_image(image: UploadFile) -> tuple[str, str]:
-    """Persist an uploaded image and return ``(public_url, sha256)``."""
+    """Persist a sanitized uploaded image and return ``(public_url, sha256)``."""
 
     data = await image.read(MAX_IMAGE_BYTES + 1)
     if not data:
@@ -50,6 +92,8 @@ async def save_report_image(image: UploadFile) -> tuple[str, str]:
             status_code=415,
             detail="Unsupported image format. Use JPEG, PNG, or WebP.",
         )
+
+    data = _sanitize_image(data, extension)
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid.uuid4().hex}{extension}"

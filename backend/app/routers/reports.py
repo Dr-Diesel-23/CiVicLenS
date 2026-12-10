@@ -19,6 +19,7 @@ from ..schemas import (
 from ..services.auth import get_authority_user, get_optional_user
 from ..services.geo import haversine_meters
 from ..services.notifications import notify_report_status
+from ..services.privacy import serialize_report
 from ..services.storage import delete_report_image, save_report_image
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -139,7 +140,7 @@ def list_reports(
     items = db.scalars(
         query.order_by(Report.created_at.desc()).offset(offset).limit(limit)
     ).all()
-    result = [ReportOut.model_validate(report) for report in items]
+    result = [serialize_report(report, user) for report in items]
 
     if overdue:
         result = [report for report in result if report.is_overdue]
@@ -226,12 +227,23 @@ async def create_report(
         raise
 
     report = _get_report(db, report.id)
-    return CreateReportResponse(report=report, possible_duplicate=possible_duplicate)
+    return CreateReportResponse(
+        report=serialize_report(report, user),
+        possible_duplicate=(
+            serialize_report(possible_duplicate, user)
+            if possible_duplicate is not None
+            else None
+        ),
+    )
 
 
 @router.get("/{report_id}", response_model=ReportOut)
-def get_report(report_id: str, db: Session = Depends(get_db)) -> ReportOut:
-    return _get_report(db, report_id)
+def get_report(
+    report_id: str,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> ReportOut:
+    return serialize_report(_get_report(db, report_id), user)
 
 
 @router.patch("/{report_id}/status", response_model=ReportOut)
@@ -268,7 +280,7 @@ async def update_status(
         notify_report_status, report.id, target, remark
     )
 
-    return _get_report(db, report.id)
+    return serialize_report(_get_report(db, report.id), user)
 
 
 @router.patch("/{report_id}/actions", response_model=ReportOut)
@@ -286,4 +298,4 @@ def update_actions(
     report.updated_at = datetime.now(timezone.utc)
 
     db.commit()
-    return _get_report(db, report.id)
+    return serialize_report(_get_report(db, report.id), None)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.config import settings
+
 
 def test_health(client):
     response = client.get("/api/health")
@@ -356,3 +358,122 @@ def test_alert_and_x_endpoints_are_authenticated(client):
         },
     )
     assert push.status_code == 503
+
+
+def test_otp_request_and_verify(client):
+    response = client.post(
+        "/api/auth/otp/request",
+        json={"name": "Asha R.", "phone": "9876500101"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["delivery"] == "console"
+    assert payload["debug_code"] is not None
+    assert len(payload["debug_code"]) == 6
+    assert payload["expires_in"] > 0
+
+    verify = client.post(
+        "/api/auth/otp/verify",
+        json={
+            "challenge_id": payload["challenge_id"],
+            "phone": "9876500101",
+            "code": payload["debug_code"],
+        },
+    )
+    assert verify.status_code == 200, verify.text
+    assert verify.json()["user"]["phone"] == "9876500101"
+    assert verify.json()["user"]["name"] == "Asha R."
+    assert verify.json()["user"]["role"] == "citizen"
+    token = verify.json()["access_token"]
+
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["telegram_linked"] is False
+
+
+def test_otp_verifies_authority_with_code(client):
+    response = client.post(
+        "/api/auth/otp/request",
+        json={
+            "name": "Inspector Rao",
+            "phone": "9876500222",
+            "authority_code": "CIVIC-AUTH",
+            "department_id": "bbmp",
+        },
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    verify = client.post(
+        "/api/auth/otp/verify",
+        json={
+            "challenge_id": payload["challenge_id"],
+            "phone": "9876500222",
+            "code": payload["debug_code"],
+        },
+    )
+    assert verify.status_code == 200
+    assert verify.json()["user"]["role"] == "authority"
+    assert verify.json()["user"]["department"]["short_name"] == "BBMP"
+
+
+def test_otp_rejects_wrong_code(client):
+    response = client.post(
+        "/api/auth/otp/request",
+        json={"name": "Bad User", "phone": "9876500102"},
+    )
+    payload = response.json()
+    verify = client.post(
+        "/api/auth/otp/verify",
+        json={
+            "challenge_id": payload["challenge_id"],
+            "phone": "9876500102",
+            "code": "000000",
+        },
+    )
+    assert verify.status_code == 401
+
+    # Exhaust remaining attempts
+    for _ in range(settings.otp_max_attempts - 1):
+        verify = client.post(
+            "/api/auth/otp/verify",
+            json={
+                "challenge_id": payload["challenge_id"],
+                "phone": "9876500102",
+                "code": "000000",
+            },
+        )
+    assert verify.status_code == 429
+
+
+def test_otp_rate_limits_resend(client):
+    first = client.post(
+        "/api/auth/otp/request",
+        json={"name": "Resend User", "phone": "9876500103"},
+    )
+    assert first.status_code == 200
+    second = client.post(
+        "/api/auth/otp/request",
+        json={"name": "Resend User", "phone": "9876500103"},
+    )
+    assert second.status_code == 429
+
+
+def test_otp_rejects_expired_code(client):
+    from app.config import settings
+    import time
+
+    response = client.post(
+        "/api/auth/otp/request",
+        json={"name": "Expired User", "phone": "9876500104"},
+    )
+    payload = response.json()
+    time.sleep(settings.otp_ttl_seconds + 1)
+    verify = client.post(
+        "/api/auth/otp/verify",
+        json={
+            "challenge_id": payload["challenge_id"],
+            "phone": "9876500104",
+            "code": payload["debug_code"],
+        },
+    )
+    assert verify.status_code == 401

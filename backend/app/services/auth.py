@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import time
 from typing import Annotated
 
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from ..models import User
+from ..models import Department, User
 
 
 def normalize_phone(raw: str) -> str:
@@ -25,6 +26,33 @@ def normalize_phone(raw: str) -> str:
             status_code=400, detail="Enter a valid phone number (8-15 digits)."
         )
     return digits
+
+
+def resolve_authority_department(
+    db: Session,
+    authority_code: str | None,
+    department_id: str | None,
+) -> Department | None:
+    """Validate the shared authority code and return the requested department.
+
+    Returns ``None`` for a citizen sign-in. Passing a department without the
+    access code is always rejected so a department id can never promote an
+    account on its own.
+    """
+    if not authority_code and not department_id:
+        return None
+    if not authority_code or not secrets.compare_digest(
+        authority_code.strip(), settings.authority_access_code
+    ):
+        raise HTTPException(
+            status_code=401, detail="That authority access code is not valid."
+        )
+    if not department_id:
+        raise HTTPException(status_code=400, detail="Select your department.")
+    department = db.get(Department, department_id)
+    if department is None:
+        raise HTTPException(status_code=400, detail="Unknown department.")
+    return department
 
 
 def _b64encode(raw: bytes) -> str:

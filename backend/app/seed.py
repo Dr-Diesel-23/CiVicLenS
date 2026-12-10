@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .constants import CATEGORIES, DEPARTMENTS
-from .models import Category, Department, Report, StatusEvent
+from .models import Category, Department, Report, StatusEvent, User
 
 
 def seed_reference_data(db: Session) -> None:
@@ -16,6 +17,17 @@ def seed_reference_data(db: Session) -> None:
     if db.scalar(select(func.count()).select_from(Category)) == 0:
         db.add_all([Category(**category) for category in CATEGORIES])
 
+    # Seed the demo citizen account used in this README's walkthrough.
+    demo_phone = "9876501111"
+    if not db.scalar(select(User).where(User.phone == demo_phone)):
+        db.add(
+            User(
+                id=uuid.uuid4().hex,
+                name="Demo Citizen",
+                phone=demo_phone,
+                role="citizen",
+            )
+        )
     db.commit()
 
 
@@ -23,40 +35,48 @@ def seed_demo_reports(db: Session) -> None:
     if db.scalar(select(func.count()).select_from(Report)) > 0:
         return
 
+    demo_user = db.scalar(select(User).where(User.phone == "9876501111"))
+
     demo_reports = [
         {
-            "id": "seed-1",
             "tracking_number": "CL-BLR-2026-4821",
             "category_id": "potholes",
             "locality": "Koramangala",
+            "address": "41, Mahayogi Vemana Road, Koramangala 4th Block, Bengaluru, Karnataka 560034, India",
             "description": "Large pothole near Sony World signal causing slow-moving traffic.",
-            "reporter_name": "Ananya R.",
+            "reporter_name": "Demo Citizen",
+            "user_id": demo_user.id if demo_user else None,
             "status": "In Progress",
             "created_at": datetime(2026, 12, 4, 9, 30, tzinfo=timezone.utc),
             "updated_at": datetime(2026, 12, 5, 8, 15, tzinfo=timezone.utc),
             "authority_remark": "BBMP Ward 151 road maintenance crew dispatched.",
+            "latitude": 12.9352,
+            "longitude": 77.6245,
             "tagged_on_social": True,
             "submitted_to_portal": True,
         },
         {
-            "id": "seed-2",
-            "tracking_number": "CL-BLR-2026-3190",
-            "category_id": "power",
-            "locality": "Indiranagar",
-            "description": "Unscheduled power cut in 12th Main since 6:30 AM.",
-            "reporter_name": "Karthik M.",
-            "status": "Resolved",
-            "created_at": datetime(2026, 12, 3, 6, 45, tzinfo=timezone.utc),
-            "updated_at": datetime(2026, 12, 3, 11, 20, tzinfo=timezone.utc),
-            "authority_remark": "Feeder line restored by BESCOM East division.",
-            "tagged_on_social": True,
-            "submitted_to_portal": True,
+            "tracking_number": "CL-BLR-2026-8260",
+            "category_id": "potholes",
+            "locality": "Banashankari",
+            "address": "Kumaraswamy Layout, Banashankari 3rd Stage, Bengaluru, Karnataka 560085, India",
+            "description": "Deep pothole near Jayanagar 4th block, dangerous for two-wheelers and school children.",
+            "reporter_name": "Demo Citizen",
+            "user_id": demo_user.id if demo_user else None,
+            "status": "Acknowledged",
+            "created_at": datetime(2026, 12, 5, 10, 54, tzinfo=timezone.utc),
+            "updated_at": datetime(2026, 12, 5, 10, 54, tzinfo=timezone.utc),
+            "authority_remark": "BBMP crew scheduled for tomorrow morning.",
+            "latitude": 12.9179,
+            "longitude": 77.5130,
+            "tagged_on_social": False,
+            "submitted_to_portal": False,
         },
         {
-            "id": "seed-3",
             "tracking_number": "CL-BLR-2026-7742",
             "category_id": "water",
             "locality": "Whitefield",
+            "address": "EPIP Zone, Whitefield, Bengaluru, Karnataka 560066, India",
             "description": "Cauvery water supply pressure very low for the past 2 days.",
             "reporter_name": "Priya S.",
             "status": "Acknowledged",

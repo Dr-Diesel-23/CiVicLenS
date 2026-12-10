@@ -236,6 +236,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!coordinates || mode === "offline" || !integrations.reverse_geocoding) {
+      setTimeout(() => setAddress(""), 0);
       return;
     }
 

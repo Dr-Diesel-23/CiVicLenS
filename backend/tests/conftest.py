@@ -26,6 +26,7 @@ os.environ["X_API_SECRET"] = ""
 os.environ["X_ACCESS_TOKEN"] = ""
 os.environ["X_ACCESS_TOKEN_SECRET"] = ""
 os.environ["SENTRY_DSN"] = ""
+os.environ["ALLOW_LEGACY_LOGIN"] = "true"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
