@@ -62,7 +62,14 @@ docker compose up --build
 
 ## Quickstart on Windows without Docker
 
-Two terminals from the repository root:
+From `cmd.exe`, the one-command launcher handles Postgres, migrations, API, and web:
+
+```bat
+cd /d X:\CivicLens\civiclens
+scripts\start-dev.cmd
+```
+
+Or run the pieces manually in three terminals:
 
 ```powershell
 # 1) Project-local PostgreSQL on port 5433

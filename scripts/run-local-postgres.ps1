@@ -41,8 +41,12 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
-& (Join-Path $pgBin "createdb.exe") -h localhost -p $Port -U civiclens civiclens 2>$null
+$dbCheck = & (Join-Path $pgBin "psql.exe") -h localhost -p $Port -U civiclens -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='civiclens'"
+if (-not $dbCheck) {
+    & (Join-Path $pgBin "createdb.exe") -h localhost -p $Port -U civiclens civiclens
+}
 Write-Host ""
 Write-Host "PostgreSQL is running on localhost:$Port (user: civiclens, db: civiclens)."
 Write-Host "Set this in backend/.env:"
 Write-Host "DATABASE_URL=postgresql+psycopg://civiclens@localhost:$Port/civiclens"
+exit 0
