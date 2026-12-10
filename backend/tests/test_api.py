@@ -39,16 +39,30 @@ def test_create_track_and_advance_report(client):
     assert tracked.status_code == 200
     assert tracked.json()["tracking_number"] == report["tracking_number"]
 
-    first = client.patch(f"/api/reports/{report_id}/status", json={})
+    login = _login(
+        client,
+        "9876500100",
+        "BBMP Engineer",
+        authority_code="CIVIC-AUTH",
+        department_id="bbmp",
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    first = client.patch(
+        f"/api/reports/{report_id}/status", json={}, headers=headers
+    )
     assert first.status_code == 200
     assert first.json()["status"] == "Acknowledged"
 
-    second = client.patch(f"/api/reports/{report_id}/status", json={})
+    second = client.patch(
+        f"/api/reports/{report_id}/status", json={}, headers=headers
+    )
     assert second.json()["status"] == "In Progress"
 
     resolved = client.patch(
         f"/api/reports/{report_id}/status",
         json={"status": "Resolved", "remark": "Crew patched the road."},
+        headers=headers,
     )
     assert resolved.json()["status"] == "Resolved"
     assert resolved.json()["authority_remark"] == "Crew patched the road."
@@ -181,6 +195,43 @@ def test_authority_login_requires_valid_code(client):
     assert ok.status_code == 200, ok.text
     assert ok.json()["user"]["role"] == "authority"
     assert ok.json()["user"]["department"]["short_name"] == "BBMP"
+
+
+def test_department_alone_cannot_create_authority(client):
+    bypass = _login(client, "9876500010", "Sneaky", department_id="bbmp")
+    assert bypass.status_code == 401
+
+
+def test_status_updates_require_authority_and_department(client):
+    report = client.post(
+        "/api/reports",
+        data={
+            "category_id": "potholes",
+            "locality": "Jayanagar",
+            "description": "Broken road surface near the bus stop.",
+        },
+    ).json()["report"]
+    endpoint = f"/api/reports/{report['id']}/status"
+
+    assert client.patch(endpoint, json={}).status_code == 401
+
+    citizen = _login(client, "9876500011", "Citizen")
+    citizen_headers = {
+        "Authorization": f"Bearer {citizen.json()['access_token']}"
+    }
+    assert client.patch(endpoint, json={}, headers=citizen_headers).status_code == 403
+
+    wrong_department = _login(
+        client,
+        "9876500012",
+        "BTP Officer",
+        authority_code="CIVIC-AUTH",
+        department_id="btp",
+    )
+    wrong_headers = {
+        "Authorization": f"Bearer {wrong_department.json()['access_token']}"
+    }
+    assert client.patch(endpoint, json={}, headers=wrong_headers).status_code == 403
 
 
 def test_report_sla_fields_and_department_filter(client):

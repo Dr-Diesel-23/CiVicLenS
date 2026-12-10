@@ -26,10 +26,15 @@ export default function MapPicker({
   const mapRef = useRef<LeafletMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
   const onChangeRef = useRef(onChange);
+  const valueRef = useRef(value);
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,13 +44,16 @@ export default function MapPicker({
       const L = (await import("leaflet")).default;
       if (cancelled || !containerRef.current || mapRef.current) return;
 
-      const start = value
-        ? ([value.latitude, value.longitude] as [number, number])
+      // Read the latest value after the async import so a pin dropped while
+      // Leaflet was loading still becomes the initial marker position.
+      const latest = valueRef.current;
+      const start = latest
+        ? ([latest.latitude, latest.longitude] as [number, number])
         : BENGALURU_CENTER;
 
       const map = L.map(containerRef.current, {
         center: start,
-        zoom: value ? 15 : 12,
+        zoom: latest ? 15 : 12,
         scrollWheelZoom: true,
       });
 
@@ -81,6 +89,13 @@ export default function MapPicker({
       mapRef.current = map;
       markerRef.current = marker;
 
+      // If a coordinate arrived while the map was initialising, apply it now.
+      const settled = valueRef.current;
+      if (settled) {
+        marker.setLatLng([settled.latitude, settled.longitude]);
+        map.setView([settled.latitude, settled.longitude], 15);
+      }
+
       // The card is sometimes mounted while hidden by a tab; make sure tiles
       // fill the container once layout settles.
       resizeTimer = setTimeout(() => map.invalidateSize(), 120);
@@ -94,7 +109,6 @@ export default function MapPicker({
       markerRef.current = null;
     };
     // The map is created once; later changes are handled by the sync effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

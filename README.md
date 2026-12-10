@@ -112,8 +112,11 @@ restores an account.
 | Citizen | **Sign in → Citizen**, any name and phone | My reports, report ownership |
 | Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH` | Department queue, SLA/overdue view, status updates |
 
-The authority code is configurable with `AUTHORITY_ACCESS_CODE`. Signed-in reports are
-attached to the account; anonymous reports remain trackable by tracking number.
+The authority code is configurable with `AUTHORITY_ACCESS_CODE`. It is **not shown in
+the UI** — share it only with evaluators/authority users. Citizens never see the
+Authority tab; the API also rejects status changes from non-authority or
+wrong-department accounts. Signed-in reports are attached to the account; anonymous
+reports remain trackable by tracking number.
 
 ## Configuration
 
@@ -158,7 +161,7 @@ the confidence score.
 | `GET` | `/api/reports` | List/filter by `status`, `q`, `mine`, `department_id`, `overdue`, `limit`, `offset` |
 | `POST` | `/api/reports` | Multipart create (fields + optional `image`) |
 | `GET` | `/api/reports/{id}` | Single report |
-| `PATCH` | `/api/reports/{id}/status` | Set or advance status, logs an event |
+| `PATCH` | `/api/reports/{id}/status` | Authority-only: set/advance status within your department |
 | `PATCH` | `/api/reports/{id}/actions` | Mark X tag / portal submission |
 | `POST` | `/api/classify` | Multipart image and/or text → structured suggestion |
 

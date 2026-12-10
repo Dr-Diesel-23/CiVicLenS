@@ -8,17 +8,16 @@ import {
   buildXIntentUrl,
   generateTrackingNumber,
   GRIEVANCE_CATEGORIES,
+  isWithinBengaluru,
   nearestLocality,
 } from "@/lib/authorities";
 import {
   fromApiReport,
   Grievance,
   loadGrievances,
-  nextStatus,
   saveGrievances,
 } from "@/lib/grievances";
 import {
-  advanceReportStatus,
   ApiDepartment,
   ApiStatus,
   ApiUser,
@@ -355,46 +354,69 @@ export default function Home() {
     setDescription(aiResult.description);
   }
 
-  function adoptCoordinates(next: MapCoordinates) {
+  function adoptCoordinates(next: MapCoordinates, accuracyMeters?: number) {
     setCoordinates(next);
     setLocationError(null);
 
     const nearest = nearestLocality(next.latitude, next.longitude);
     const km = nearest.distanceMeters / 1000;
-    if (km <= 6) {
+    const accuracy =
+      accuracyMeters != null ? ` (±${Math.round(accuracyMeters)} m)` : "";
+
+    if (isWithinBengaluru(next.latitude, next.longitude)) {
       setLocality(nearest.name);
       setLocationHint(
-        `Nearest ward: ${nearest.name} (${km.toFixed(1)} km away). You can change it above.`
+        `Pin set${accuracy}. Nearest covered ward: ${nearest.name} (${km.toFixed(
+          1
+        )} km). You can change it above.`
       );
     } else {
       setLocationHint(
-        `This pin is ${km.toFixed(1)} km from ${nearest.name}. Pick the closest ward manually.`
+        `Pin set${accuracy}, but this looks outside Bengaluru. Pick the closest ward manually.`
       );
     }
   }
 
   function useMyLocation() {
     if (!navigator.geolocation) {
-      setLocationError("Geolocation is not supported by this browser.");
+      setLocationError(
+        "This browser does not support geolocation. Drop a pin on the map instead."
+      );
+      setShowMap(true);
       return;
     }
 
     setLocating(true);
     setLocationError(null);
+    setLocationHint(null);
+
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        adoptCoordinates({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        });
+        adoptCoordinates(
+          {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          },
+          position.coords.accuracy
+        );
         setShowMap(true);
         setLocating(false);
       },
       (error) => {
-        setLocationError(error.message || "Could not read your location.");
+        const message =
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was blocked. Allow it in your browser settings, or drop a pin on the map."
+            : error.code === error.POSITION_UNAVAILABLE
+              ? "Your device could not determine a location. Drop a pin on the map instead."
+              : "The location request timed out. Try again, or drop a pin on the map.";
+        setLocationError(message);
+        setLocationHint(
+          "The map is open below — tap the exact spot to attach coordinates."
+        );
+        setShowMap(true);
         setLocating(false);
       },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 0 }
     );
   }
 
@@ -489,32 +511,6 @@ export default function Home() {
     setJustSubmitted(localReport);
     resetComposer();
     setSubmitting(false);
-  }
-
-  async function handleAdvanceStatus(id: string) {
-    const existing = grievances.find((g) => g.id === id);
-    if (!existing || existing.status === "Resolved") return;
-
-    if (mode === "live") {
-      try {
-        replaceEverywhere(fromApiReport(await advanceReportStatus(id)));
-        return;
-      } catch {
-        setMode("offline");
-        setNotice("Could not reach the API. Status updated locally only.");
-      }
-    }
-
-    const { status, remark } = nextStatus(
-      existing.status,
-      existing.authority.shortName
-    );
-    replaceEverywhere({
-      ...existing,
-      status,
-      authorityRemark: remark,
-      updatedAt: new Date().toISOString(),
-    });
   }
 
   async function handleAuthorityUpdate(
@@ -1231,7 +1227,6 @@ export default function Home() {
                     grievance={g}
                     copiedTracking={copiedId}
                     onCopy={copyTracking}
-                    onAdvance={handleAdvanceStatus}
                   />
                 ))
               )}
@@ -1301,7 +1296,6 @@ export default function Home() {
                         grievance={g}
                         copiedTracking={copiedId}
                         onCopy={copyTracking}
-                        onAdvance={handleAdvanceStatus}
                         showSla
                       />
                     ))

@@ -16,7 +16,7 @@ from ..schemas import (
     ReportOut,
     StatusUpdate,
 )
-from ..services.auth import get_optional_user
+from ..services.auth import get_authority_user, get_optional_user
 from ..services.geo import haversine_meters
 from ..services.storage import delete_report_image, save_report_image
 
@@ -234,9 +234,16 @@ def get_report(report_id: str, db: Session = Depends(get_db)) -> ReportOut:
 def update_status(
     report_id: str,
     payload: StatusUpdate,
+    user: User = Depends(get_authority_user),
     db: Session = Depends(get_db),
 ) -> ReportOut:
     report = _get_report(db, report_id)
+
+    if user.department_id and report.department_id != user.department_id:
+        raise HTTPException(
+            status_code=403,
+            detail="This report belongs to another department.",
+        )
 
     target = payload.status or next_status(report.status)
     if target not in STATUSES:

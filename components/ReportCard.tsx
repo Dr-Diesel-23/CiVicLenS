@@ -10,7 +10,6 @@ interface ReportCardProps {
   grievance: Grievance;
   copiedTracking: string | null;
   onCopy: (trackingNumber: string) => void;
-  onAdvance?: (id: string) => void;
   showSla?: boolean;
   actions?: ReactNode;
 }
@@ -19,7 +18,6 @@ export default function ReportCard({
   grievance: g,
   copiedTracking,
   onCopy,
-  onAdvance,
   showSla = false,
   actions,
 }: ReportCardProps) {
@@ -125,16 +123,7 @@ export default function ReportCard({
           </span>
         </div>
 
-        {actions ??
-          (onAdvance && g.status !== "Resolved" ? (
-            <button
-              type="button"
-              onClick={() => onAdvance(g.id)}
-              className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-medium text-indigo-700 transition hover:bg-indigo-100"
-            >
-              Simulate Authority Update →
-            </button>
-          ) : null)}
+        {actions ?? null}
       </div>
     </article>
   );

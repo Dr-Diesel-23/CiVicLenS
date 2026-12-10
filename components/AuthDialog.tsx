@@ -154,16 +154,17 @@ export default function AuthDialog({
                 Authority access code
                 <input
                   required
+                  type="password"
+                  autoComplete="off"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  placeholder="CIVIC-AUTH"
+                  placeholder="Enter access code"
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
                 />
               </label>
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-                Demo code: <span className="font-mono font-bold">CIVIC-AUTH</span>.
-                Change it with <code>AUTHORITY_ACCESS_CODE</code> in
-                <code> backend/.env</code>.
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                Authority access is restricted. Contact the CivicLens
+                administrator if you need a department account.
               </p>
             </>
           )}

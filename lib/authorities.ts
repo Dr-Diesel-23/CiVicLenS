@@ -178,6 +178,27 @@ export function nearestLocality(
   return ranked[0];
 }
 
+// Rough bounding box for Bengaluru's urban area. Used to decide whether GPS
+// coordinates are plausible enough to snap to a covered ward.
+export const BENGALURU_BOUNDS = {
+  minLat: 12.75,
+  maxLat: 13.18,
+  minLng: 77.35,
+  maxLng: 77.85,
+};
+
+export function isWithinBengaluru(
+  latitude: number,
+  longitude: number
+): boolean {
+  return (
+    latitude >= BENGALURU_BOUNDS.minLat &&
+    latitude <= BENGALURU_BOUNDS.maxLat &&
+    longitude >= BENGALURU_BOUNDS.minLng &&
+    longitude <= BENGALURU_BOUNDS.maxLng
+  );
+}
+
 export function generateTrackingNumber(): string {
   const num = Math.floor(1000 + Math.random() * 9000);
   return `CL-BLR-2026-${num}`;

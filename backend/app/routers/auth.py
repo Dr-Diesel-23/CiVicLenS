@@ -31,22 +31,23 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
     name = payload.name.strip()
 
     department = None
-    wants_authority = False
+    wants_authority = bool(payload.authority_code or payload.department_id)
 
-    if payload.authority_code:
-        if not secrets.compare_digest(
+    if wants_authority:
+        # The access code is required for every authority sign-in, even when
+        # only a department is supplied. Never let department_id alone promote
+        # an account.
+        if not payload.authority_code or not secrets.compare_digest(
             payload.authority_code.strip(), settings.authority_access_code
         ):
             raise HTTPException(
                 status_code=401, detail="That authority access code is not valid."
             )
-        wants_authority = True
-
-    if payload.department_id:
+        if not payload.department_id:
+            raise HTTPException(status_code=400, detail="Select your department.")
         department = db.get(Department, payload.department_id)
         if department is None:
             raise HTTPException(status_code=400, detail="Unknown department.")
-        wants_authority = True
 
     user = db.scalar(select(User).where(User.phone == phone))
 
