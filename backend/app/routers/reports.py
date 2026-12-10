@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, joinedload
+
+from ..constants import REMARK_BY_STATUS, STATUSES, next_status
+from ..database import get_db
+from ..models import Category, Report, StatusEvent
+from ..schemas import (
+    ActionUpdate,
+    CreateReportResponse,
+    ReportList,
+    ReportOut,
+    StatusUpdate,
+)
+from ..services.geo import haversine_meters
+from ..services.storage import delete_report_image, save_report_image
+
+router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+DUPLICATE_RADIUS_METERS = 250
+DUPLICATE_WINDOW_DAYS = 30
+
+
+def _report_query():
+    return select(Report).options(
+        joinedload(Report.category).joinedload(Category.department),
+        joinedload(Report.department),
+    )
+
+
+def _get_report(db: Session, report_id: str) -> Report:
+    report = db.scalar(_report_query().where(Report.id == report_id))
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    return report
+
+
+def _as_aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _generate_tracking_number(db: Session) -> str:
+    year = datetime.now(timezone.utc).year
+    for _ in range(25):
+        import secrets
+
+        candidate = f"CL-BLR-{year}-{secrets.randbelow(9000) + 1000}"
+        exists = db.scalar(select(Report.id).where(Report.tracking_number == candidate))
+        if not exists:
+            return candidate
+    raise HTTPException(
+        status_code=500, detail="Could not allocate a tracking number. Try again."
+    )
+
+
+def _find_duplicate(
+    db: Session,
+    *,
+    category_id: str,
+    latitude: float | None,
+    longitude: float | None,
+) -> Report | None:
+    if latitude is None or longitude is None:
+        return None
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=DUPLICATE_WINDOW_DAYS)
+    candidates = db.scalars(
+        _report_query()
+        .where(
+            Report.category_id == category_id,
+            Report.status != "Resolved",
+            Report.latitude.is_not(None),
+            Report.longitude.is_not(None),
+        )
+        .order_by(Report.created_at.desc())
+        .limit(100)
+    ).all()
+
+    for candidate in candidates:
+        if _as_aware(candidate.created_at) < cutoff:
+            continue
+        distance = haversine_meters(
+            latitude,
+            longitude,
+            float(candidate.latitude),
+            float(candidate.longitude),
+        )
+        if distance <= DUPLICATE_RADIUS_METERS:
+            return candidate
+    return None
+
+
+@router.get("", response_model=ReportList)
+def list_reports(
+    db: Session = Depends(get_db),
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> ReportList:
+    query = _report_query()
+
+    if status:
+        if status not in STATUSES:
+            raise HTTPException(status_code=400, detail=f"Unknown status: {status}")
+        query = query.where(Report.status == status)
+
+    if q:
+        pattern = f"%{q.strip()}%"
+        query = query.where(
+            or_(
+                Report.tracking_number.ilike(pattern),
+                Report.locality.ilike(pattern),
+                Report.description.ilike(pattern),
+            )
+        )
+
+    total = len(db.scalars(query).all())
+    items = db.scalars(
+        query.order_by(Report.created_at.desc()).offset(offset).limit(limit)
+    ).all()
+    return ReportList(items=list(items), total=total)
+
+
+@router.post("", response_model=CreateReportResponse, status_code=201)
+async def create_report(
+    category_id: str = Form(...),
+    locality: str = Form(..., min_length=2, max_length=120),
+    description: str = Form(..., min_length=5, max_length=4000),
+    reporter_name: str = Form(default=""),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
+    ai_category: str | None = Form(default=None),
+    ai_confidence: float | None = Form(default=None),
+    ai_summary: str | None = Form(default=None),
+    image: UploadFile | None = File(default=None),
+    db: Session = Depends(get_db),
+) -> CreateReportResponse:
+    category = db.get(Category, category_id)
+    if category is None:
+        raise HTTPException(status_code=400, detail=f"Unknown category: {category_id}")
+
+    if latitude is not None and not -90 <= latitude <= 90:
+        raise HTTPException(status_code=400, detail="Latitude out of range.")
+    if longitude is not None and not -180 <= longitude <= 180:
+        raise HTTPException(status_code=400, detail="Longitude out of range.")
+
+    image_url = None
+    image_sha256 = None
+    if image is not None:
+        image_url, image_sha256 = await save_report_image(image)
+
+    possible_duplicate = _find_duplicate(
+        db,
+        category_id=category.id,
+        latitude=latitude,
+        longitude=longitude,
+    )
+
+    report = Report(
+        id=__import__("uuid").uuid4().hex,
+        tracking_number=_generate_tracking_number(db),
+        category_id=category.id,
+        department_id=category.department_id,
+        locality=locality.strip(),
+        description=description.strip(),
+        reporter_name=reporter_name.strip() or "Bengaluru Citizen",
+        status="Submitted",
+        latitude=latitude,
+        longitude=longitude,
+        image_url=image_url,
+        image_sha256=image_sha256,
+        ai_category=ai_category,
+        ai_confidence=ai_confidence,
+        ai_summary=ai_summary,
+        authority_remark=REMARK_BY_STATUS["Submitted"],
+    )
+    db.add(report)
+    db.flush()
+
+    db.add(
+        StatusEvent(
+            report_id=report.id,
+            status="Submitted",
+            remark=REMARK_BY_STATUS["Submitted"],
+        )
+    )
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        delete_report_image(image_url)
+        raise
+
+    report = _get_report(db, report.id)
+    return CreateReportResponse(report=report, possible_duplicate=possible_duplicate)
+
+
+@router.get("/{report_id}", response_model=ReportOut)
+def get_report(report_id: str, db: Session = Depends(get_db)) -> ReportOut:
+    return _get_report(db, report_id)
+
+
+@router.patch("/{report_id}/status", response_model=ReportOut)
+def update_status(
+    report_id: str,
+    payload: StatusUpdate,
+    db: Session = Depends(get_db),
+) -> ReportOut:
+    report = _get_report(db, report_id)
+
+    target = payload.status or next_status(report.status)
+    if target not in STATUSES:
+        raise HTTPException(status_code=400, detail=f"Unknown status: {target}")
+
+    remark = payload.remark or REMARK_BY_STATUS[target].format(
+        authority=report.department.short_name
+    )
+
+    report.status = target
+    report.authority_remark = remark
+    report.updated_at = datetime.now(timezone.utc)
+    db.add(StatusEvent(report_id=report.id, status=target, remark=remark))
+    db.commit()
+
+    return _get_report(db, report.id)
+
+
+@router.patch("/{report_id}/actions", response_model=ReportOut)
+def update_actions(
+    report_id: str,
+    payload: ActionUpdate,
+    db: Session = Depends(get_db),
+) -> ReportOut:
+    report = _get_report(db, report_id)
+
+    if payload.tagged_on_social is not None:
+        report.tagged_on_social = payload.tagged_on_social
+    if payload.submitted_to_portal is not None:
+        report.submitted_to_portal = payload.submitted_to_portal
+    report.updated_at = datetime.now(timezone.utc)
+
+    db.commit()
+    return _get_report(db, report.id)

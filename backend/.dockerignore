@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pgdata/
+media/
+.env
+.pytest_cache/
+test_civiclens.db
