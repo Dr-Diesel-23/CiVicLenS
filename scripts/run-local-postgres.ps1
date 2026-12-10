@@ -26,8 +26,19 @@ if (-not (Test-Path (Join-Path $dataDir "PG_VERSION"))) {
 & (Join-Path $pgBin "pg_ctl.exe") -D $dataDir status *> $null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Starting PostgreSQL on port $Port"
-    & (Join-Path $pgBin "pg_ctl.exe") -D $dataDir -l (Join-Path $dataDir "server.log") -o "-p $Port" start | Out-Null
-    Start-Sleep -Seconds 2
+
+    # Start postgres.exe directly so the server is not tied to this shell.
+    Start-Process -FilePath (Join-Path $pgBin "postgres.exe") `
+        -ArgumentList @("-D", $dataDir, "-p", $Port) `
+        -RedirectStandardOutput (Join-Path $dataDir "server.out.log") `
+        -RedirectStandardError (Join-Path $dataDir "server.log") `
+        -WindowStyle Hidden | Out-Null
+
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        & (Join-Path $pgBin "pg_isready.exe") -h localhost -p $Port *> $null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    }
 }
 
 & (Join-Path $pgBin "createdb.exe") -h localhost -p $Port -U civiclens civiclens 2>$null
