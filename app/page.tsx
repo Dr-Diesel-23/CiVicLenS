@@ -1438,6 +1438,20 @@ export default function Home() {
                         copiedTracking={copiedId}
                         onCopy={copyTracking}
                         showSla
+                        actions={
+                          integrations.x_posting && !g.xPostUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => void postToX(g)}
+                              disabled={postingX === g.id}
+                              className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {postingX === g.id
+                                ? "Posting to X…"
+                                : "Post to X from CivicLens"}
+                            </button>
+                          ) : null
+                        }
                       />
                     ))
                   )}
