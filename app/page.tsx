@@ -715,7 +715,7 @@ export default function Home() {
     : 0;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-[#f7f7f1] text-slate-900">
       <AuthDialog
         open={authOpen}
         departments={departments}
@@ -724,16 +724,16 @@ export default function Home() {
       />
 
       {/* Header */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className="border-b border-[#dce5dc] bg-[#fffefa]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-lg font-bold text-white shadow-sm">
-              CL
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#176b55] text-lg font-bold text-white shadow-[0_5px_14px_rgba(23,107,85,0.2)]">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-6 w-6"><path d="M4 19.5 12 4l8 15.5M7.1 13.5h9.8M9 10h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/><circle cx="12" cy="17.1" r="1.1" fill="#e7b85c"/></svg>
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
                 CivicLens{" "}
-                <span className="text-sm font-medium text-indigo-600">
+                <span className="text-sm font-semibold text-[#176b55]">
                   Bengaluru
                 </span>
               </h1>
@@ -799,7 +799,7 @@ export default function Home() {
       </header>
 
       {/* Tabs */}
-      <nav className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <nav className="sticky top-0 z-20 border-b border-[#dce5dc] bg-[#fffefa]/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 py-2 sm:px-6">
           {visibleTabs.map((item) => {
             const active = tab === item.id;
@@ -814,7 +814,7 @@ export default function Home() {
                 }}
                 className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
                   active
-                    ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200"
+                  ? "bg-[#e5f1e9] text-[#145d49] ring-1 ring-[#c4ddcb] shadow-sm"
                     : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
                 }`}
               >
@@ -831,22 +831,22 @@ export default function Home() {
         </div>
       </nav>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9">
         {/* Summary strip */}
-        <div className="mb-5 grid grid-cols-3 gap-2">
-          <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+        <div className="mb-7 grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="rounded-2xl border border-[#dce5dc] bg-[#fffefa] px-3 py-3 shadow-[0_5px_16px_rgba(25,55,40,0.035)] sm:px-4">
             <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
               Total
             </p>
             <p className="text-xl font-bold text-slate-900">{stats.total}</p>
           </div>
-          <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-blue-600">
+          <div className="rounded-2xl border border-[#ead7ae] bg-[#fff7e8] px-3 py-3 shadow-[0_5px_16px_rgba(65,48,20,0.035)] sm:px-4">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-amber-800">
               Active
             </p>
-            <p className="text-xl font-bold text-blue-700">{stats.active}</p>
+            <p className="text-xl font-bold text-amber-900">{stats.active}</p>
           </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+          <div className="rounded-2xl border border-[#cfe2d1] bg-[#eaf4e8] px-3 py-3 shadow-[0_5px_16px_rgba(25,55,40,0.035)] sm:px-4">
             <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-600">
               Resolved
             </p>
@@ -873,11 +873,11 @@ export default function Home() {
         {tab === "report" && (
           <div className="grid gap-6 lg:grid-cols-12">
             <section className="space-y-4 lg:col-span-7">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                <h2 className="text-lg font-semibold text-slate-900">
+              <div className="rounded-[22px] border border-[#dce5dc] bg-[#fffefa] p-5 shadow-[0_12px_32px_rgba(25,55,40,0.06)] sm:p-7">
+                <h2 className="text-xl font-bold tracking-tight text-[#193d31] sm:text-2xl">
                   Report a Grievance
                 </h2>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1.5 text-sm leading-6 text-[#56675f]">
                   Add a photo and let CivicLens classify the issue and draft the
                   complaint for you.
                 </p>
@@ -916,7 +916,7 @@ export default function Home() {
                     ) : (
                       <label
                         htmlFor="photo"
-                        className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center transition hover:border-indigo-400 hover:bg-indigo-50/40"
+                        className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-[#9db9a3] bg-[#f2f7ef] px-4 py-8 text-center transition hover:border-[#176b55] hover:bg-[#e9f3e7]"
                       >
                         <span className="text-2xl">📷</span>
                         <span className="text-sm font-medium text-slate-700">
@@ -1288,7 +1288,7 @@ export default function Home() {
             </section>
 
             <section className="lg:col-span-5">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="rounded-[22px] border border-[#dce5dc] bg-[#fffefa] p-5 shadow-[0_12px_32px_rgba(25,55,40,0.06)]">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-900">
                     Recent reports
@@ -1519,7 +1519,7 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-6">
+      <footer className="border-t border-[#dce5dc] bg-[#fffefa] py-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-slate-500 sm:flex-row sm:px-6">
           <p>
             CivicLens · AI-assisted civic reporting for Bengaluru · Prototype
