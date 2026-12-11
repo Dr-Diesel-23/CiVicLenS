@@ -115,16 +115,24 @@ http://localhost:8000/docs.
 > drive/venv location (for example `%LOCALAPPDATA%\CivicLens\venv`) or disable Smart App
 > Control for the dev machine.
 
-## Demo accounts
+## Registration and sign-in
 
-The prototype signs in with a one-time code sent to the phone number. In local/demo mode
-(`OTP_DELIVERY=console`) the code is printed to the API log and returned in the dialog;
-set `OTP_DELIVERY=twilio` with Twilio credentials for real SMS.
+Authentication is passwordless and uses a one-time code:
+
+1. **New users register** with a full name + mobile number. The number is validated
+   (real Indian mobile format, or E.164 with a country code), then the account is created
+   after the code is verified.
+2. **Returning users** enter only their mobile number; the name field is not shown and the
+   stored name is reused.
+
+In local/demo mode (`OTP_DELIVERY=console`) the code is printed to the API log and shown in
+the sign-in dialog. To send real SMS set `OTP_DELIVERY=fast2sms` with `FAST2SMS_API_KEY`
+(India) or `OTP_DELIVERY=twilio` with Twilio credentials, then restart the API.
 
 | Role | How to sign in | What it unlocks |
 |---|---|---|
-| Citizen | **Sign in → Citizen**, any name and phone, then enter the OTP | My reports, report ownership |
-| Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH`, then enter the OTP | Department queue, SLA/overdue view, status updates |
+| Citizen | **Sign in → Citizen**, mobile number, enter the OTP (new numbers also ask for a name) | My reports, report ownership |
+| Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH`, mobile number, OTP | Department queue, SLA/overdue view, status updates |
 
 The authority code is configurable with `AUTHORITY_ACCESS_CODE`. It is **not shown in
 the UI** — share it only with evaluators/authority users. Citizens never see the
@@ -160,12 +168,15 @@ Backend `.env` (see `backend/.env.example`):
 | `ALLOW_LEGACY_LOGIN` | `false` | Re-enable the old passwordless `/api/auth/login` endpoint |
 | `AUTH_TOKEN_TTL_DAYS` | `30` | Demo bearer-token lifetime |
 | `AUTH_SECRET` | `change-this-demo-secret` | HMAC secret for tokens and OTP hashes — change before deploying |
-| `OTP_DELIVERY` | `console` | `console` (log/return code) or `twilio` (real SMS) |
+| `OTP_DELIVERY` | `console` | `console` (log/show code) or `fast2sms` / `twilio` (real SMS) |
 | `OTP_DEBUG_RETURN` | `true` | Return the code to the browser in non-production console mode |
 | `OTP_TTL_SECONDS` | `300` | OTP validity |
 | `OTP_RESEND_SECONDS` | `30` | Minimum wait between code requests |
 | `OTP_MAX_ATTEMPTS` | `5` | Wrong-code attempts before the challenge is locked |
 | `OTP_MAX_PER_HOUR` | `6` | Codes per phone per hour |
+| `FAST2SMS_API_KEY` | unset | Fast2SMS key when `OTP_DELIVERY=fast2sms` |
+| `FAST2SMS_SENDER_ID` | unset | Optional Fast2SMS sender ID |
+| `FAST2SMS_ROUTE` | `otp` | Fast2SMS route |
 | `TWILIO_ACCOUNT_SID` | unset | Twilio credentials when `OTP_DELIVERY=twilio` |
 | `TWILIO_AUTH_TOKEN` | unset | Twilio auth token |
 | `TWILIO_FROM_NUMBER` | unset | Twilio sender number |
@@ -275,7 +286,7 @@ Both are no-ops when unconfigured, and analytics failures never block the app.
 |---|---|---|
 | `GET` | `/api/health` | Liveness, classifier mode, live integrations |
 | `GET` | `/api/meta` | Departments, categories, localities, statuses, integrations |
-| `POST` | `/api/auth/otp/request` | Start sign-in/registration: `name`, `phone`, optional authority `authority_code` + `department_id` |
+| `POST` | `/api/auth/otp/request` | Send a code. New numbers require `name`; existing numbers only need `phone`. Authority requests also need `authority_code` + `department_id`. |
 | `POST` | `/api/auth/otp/verify` | Verify the one-time code → bearer token |
 | `POST` | `/api/auth/login` | Legacy passwordless sign-in (only when `ALLOW_LEGACY_LOGIN=true`) |
 | `GET` | `/api/auth/me` | Current user from `Authorization: Bearer <token>` |
@@ -329,7 +340,7 @@ cd backend
 
 ```bash
 cd backend
-.venv\Scripts\python.exe -m pytest        # 20 API tests, SQLite
+.venv\Scripts\python.exe -m pytest        # 23 API tests, SQLite
 cd ..\frontend
 node .\node_modules\typescript\bin\tsc --noEmit
 npm run build

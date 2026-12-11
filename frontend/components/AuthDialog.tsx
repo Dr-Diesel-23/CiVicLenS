@@ -1,7 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { type ApiDepartment, type AuthResponse, requestOtp, verifyOtp } from "@/lib/api";
+import { useEffect, useState } from "react";
+import {
+  ApiError,
+  type ApiDepartment,
+  type AuthResponse,
+  requestOtp,
+  verifyOtp,
+} from "@/lib/api";
 
 interface AuthDialogProps {
   open: boolean;
@@ -17,18 +23,63 @@ export default function AuthDialog({
   onAuthenticated,
 }: AuthDialogProps) {
   const [mode, setMode] = useState<"citizen" | "authority">("citizen");
+  const [step, setStep] = useState<"request" | "verify">("request");
   const [name, setName] = useState("");
+  const [needsName, setNeedsName] = useState(false);
   const [phone, setPhone] = useState("");
   const [departmentId, setDepartmentId] = useState("");
-  const [code, setCode] = useState("");
+  const [accessCode, setAccessCode] = useState("");
+  const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<"request" | "verify">("request");
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [resendWait, setResendWait] = useState(0);
   const [phoneMasked, setPhoneMasked] = useState("");
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [isNewUser, setIsNewUser] = useState(false);
+  const [accountName, setAccountName] = useState<string | null>(null);
+
+  // Live resend countdown.
+  useEffect(() => {
+    if (resendWait <= 0) return;
+    const timer = setTimeout(() => setResendWait(resendWait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendWait]);
 
   if (!open) return null;
+
+  function handleClose() {
+    setStep("request");
+    setChallengeId(null);
+    setPhoneMasked("");
+    setDevCode(null);
+    setOtp("");
+    setAccessCode("");
+    setError(null);
+    setNeedsName(false);
+    setIsNewUser(false);
+    setAccountName(null);
+    setResendWait(0);
+    setBusy(false);
+    onClose();
+  }
+
+  function resetToRequest() {
+    setStep("request");
+    setChallengeId(null);
+    setOtp("");
+    setDevCode(null);
+    setError(null);
+    setResendWait(0);
+  }
+
+  function switchMode(next: "citizen" | "authority") {
+    setMode(next);
+    resetToRequest();
+    setNeedsName(false);
+    setAccountName(null);
+    setIsNewUser(false);
+  }
 
   async function handleRequest(event: React.FormEvent) {
     event.preventDefault();
@@ -36,26 +87,29 @@ export default function AuthDialog({
 
     setBusy(true);
     setError(null);
+    setDevCode(null);
     try {
       const response = await requestOtp({
-        name: name.trim(),
         phone: phone.trim(),
-        authorityCode: mode === "authority" ? code.trim() : undefined,
-        departmentId:
-          mode === "authority" ? departmentId || undefined : undefined,
+        name: needsName ? name.trim() : undefined,
+        authorityCode: mode === "authority" ? accessCode.trim() : undefined,
+        departmentId: mode === "authority" ? departmentId || undefined : undefined,
       });
       setChallengeId(response.challenge_id);
       setPhoneMasked(response.phone_masked);
+      setDevCode(response.debug_code);
+      setIsNewUser(response.is_new_user);
+      setAccountName(response.name);
       setStep("verify");
-      if (resendWait > 0) setResendWait(resendWait);
-      // The debug code is returned for local console demos only.
-      if (response.debug_code) {
-        setError(
-          `Development OTP: ${response.debug_code} (enter it below). Real OTPs are sent by SMS.`
-        );
-      }
+      setResendWait(response.resend_in);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send the code.");
+      if (err instanceof ApiError && err.code === "registration_required") {
+        // New number: reveal the name field and keep the user on this step.
+        setNeedsName(true);
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : "Could not send the code.");
+      }
     } finally {
       setBusy(false);
     }
@@ -71,15 +125,20 @@ export default function AuthDialog({
       const auth = await verifyOtp({
         challenge_id: challengeId,
         phone: phone.trim(),
-        code: code.trim(),
+        code: otp.trim(),
       });
       onAuthenticated(auth);
       setName("");
       setPhone("");
-      setCode("");
+      setOtp("");
       setDepartmentId("");
+      setAccessCode("");
       setChallengeId(null);
       setPhoneMasked("");
+      setDevCode(null);
+      setNeedsName(false);
+      setIsNewUser(false);
+      setAccountName(null);
       setStep("request");
       onClose();
     } catch (err) {
@@ -89,7 +148,8 @@ export default function AuthDialog({
     }
   }
 
-  if (!open) return null;
+  const inputClass =
+    "mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none";
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 sm:items-center">
@@ -102,16 +162,16 @@ export default function AuthDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="auth-title" className="text-lg font-bold text-slate-900">
-              Sign in to CivicLens
+              Sign in or register
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Enter your phone number. We’ll send a one-time code — no password
-              needed.
+              Returning? Just your mobile number and a one-time code. New
+              numbers register with a name.
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close sign in"
             className="rounded-md px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
@@ -122,14 +182,10 @@ export default function AuthDialog({
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
-            onClick={() => {
-              setMode("citizen");
-              setStep("request");
-              setChallengeId(null);
-            }}
+            onClick={() => switchMode("citizen")}
             className={`rounded-lg px-3 py-2 transition ${
               mode === "citizen"
-                ? "bg-white text-indigo-700 shadow-sm"
+                ? "bg-white text-emerald-800 shadow-sm"
                 : "text-slate-500 hover:text-slate-700"
             }`}
           >
@@ -137,14 +193,10 @@ export default function AuthDialog({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setMode("authority");
-              setStep("request");
-              setChallengeId(null);
-            }}
+            onClick={() => switchMode("authority")}
             className={`rounded-lg px-3 py-2 transition ${
               mode === "authority"
-                ? "bg-white text-indigo-700 shadow-sm"
+                ? "bg-white text-emerald-800 shadow-sm"
                 : "text-slate-500 hover:text-slate-700"
             }`}
           >
@@ -157,28 +209,42 @@ export default function AuthDialog({
           className="mt-4 space-y-3"
         >
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Full name
+            Mobile number
             <input
               required
-              minLength={2}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={mode === "authority" ? "Inspector Rao" : "Rahul V."}
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setError(null);
+              }}
+              placeholder="98765 43210"
+              className={inputClass}
             />
+            <span className="mt-1 block text-[11px] font-normal normal-case tracking-normal text-slate-400">
+              10-digit Indian mobile, or include +country code.
+            </span>
           </label>
 
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Phone number
-            <input
-              required
-              inputMode="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="98765 43210"
-              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
-            />
-          </label>
+          {needsName && (
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Full name{" "}
+              <span className="font-normal normal-case text-emerald-700">
+                (new account)
+              </span>
+              <input
+                required
+                autoFocus
+                minLength={2}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={mode === "authority" ? "Inspector Rao" : "Rahul V."}
+                className={inputClass}
+              />
+            </label>
+          )}
 
           {mode === "authority" && (
             <>
@@ -188,7 +254,7 @@ export default function AuthDialog({
                   required
                   value={departmentId}
                   onChange={(e) => setDepartmentId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 focus:border-emerald-600 focus:outline-none"
                 >
                   <option value="">Select your department</option>
                   {departments.map((department) => (
@@ -205,10 +271,10 @@ export default function AuthDialog({
                   required
                   type="password"
                   autoComplete="off"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  value={accessCode}
+                  onChange={(e) => setAccessCode(e.target.value)}
                   placeholder="Enter access code"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                  className={inputClass}
                 />
               </label>
               <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
@@ -220,44 +286,50 @@ export default function AuthDialog({
 
           {step === "request" ? (
             <>
-              {phoneMasked && (
-                <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                  Pending code for {phoneMasked}.
+              {needsName && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                  This number is new. Enter your name once to create the account;
+                  future sign-ins only need the code.
                 </p>
               )}
               <button
                 type="submit"
                 disabled={busy || resendWait > 0}
-                className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy
                   ? "Sending code…"
                   : resendWait > 0
                     ? `Resend in ${resendWait}s`
-                    : "Send code"}
+                    : needsName
+                      ? "Create account & send code"
+                      : "Send code"}
               </button>
             </>
           ) : (
             <>
               <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                {isNewUser ? "Creating your account. " : ""}
                 Code sent to {phoneMasked || phone}. Enter the 6-digit code.
               </p>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
                 One-time code
                 <input
                   required
+                  autoFocus
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={8}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                   placeholder="123456"
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-center text-lg font-mono tracking-[0.4em] text-slate-900 focus:border-emerald-600 focus:outline-none"
                 />
               </label>
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy ? "Verifying…" : "Verify code"}
               </button>
@@ -268,8 +340,8 @@ export default function AuthDialog({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setStep("request")}
-                    className="font-semibold text-indigo-600 hover:underline"
+                    onClick={resetToRequest}
+                    className="font-semibold text-emerald-700 hover:underline"
                   >
                     Request again
                   </button>
@@ -278,9 +350,25 @@ export default function AuthDialog({
             </>
           )}
 
+          {devCode && (
+            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <span className="font-semibold">Demo mode:</span> your code is{" "}
+              <span className="font-mono text-sm font-bold">{devCode}</span>.
+              Enter it above. Add Fast2SMS or Twilio keys in{" "}
+              <code className="rounded bg-white px-1">backend/.env</code> to send
+              real SMS.
+            </p>
+          )}
+
           {error && (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
               {error}
+            </p>
+          )}
+
+          {step === "verify" && !isNewUser && accountName && (
+            <p className="text-center text-[11px] text-slate-400">
+              Signing in as {accountName}
             </p>
           )}
         </form>

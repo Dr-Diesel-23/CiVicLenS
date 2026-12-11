@@ -196,7 +196,7 @@ class LoginRequest(BaseModel):
 
 
 class OtpRequestIn(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
     phone: str = Field(min_length=8, max_length=20)
     authority_code: str | None = Field(default=None, max_length=64)
     department_id: str | None = Field(default=None, max_length=32)
@@ -208,6 +208,8 @@ class OtpRequestOut(BaseModel):
     expires_in: int
     resend_in: int
     delivery: str
+    is_new_user: bool = False
+    name: str | None = None
     debug_code: str | None = None
 
 

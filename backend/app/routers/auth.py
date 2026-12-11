@@ -87,7 +87,7 @@ def request_otp(
     request: Request,
     db: Session = Depends(get_db),
 ) -> OtpRequestOut:
-    challenge, code, delivery = request_challenge(
+    challenge, code, delivery, is_new_user = request_challenge(
         db,
         name=payload.name,
         phone_raw=payload.phone,
@@ -101,6 +101,8 @@ def request_otp(
         expires_in=settings.otp_ttl_seconds,
         resend_in=settings.otp_resend_seconds,
         delivery=delivery,
+        is_new_user=is_new_user,
+        name=challenge.name,
         debug_code=code if settings.otp_debug_code_enabled else None,
     )
 

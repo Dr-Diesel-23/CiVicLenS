@@ -9,6 +9,7 @@ import secrets
 import time
 from typing import Annotated
 
+import phonenumbers
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
@@ -16,16 +17,58 @@ from ..config import settings
 from ..database import get_db
 from ..models import Department, User
 
+DEFAULT_PHONE_REGION = "IN"
+_MOBILE_TYPES = {
+    phonenumbers.PhoneNumberType.MOBILE,
+    phonenumbers.PhoneNumberType.FIXED_LINE_OR_MOBILE,
+}
+
 
 def normalize_phone(raw: str) -> str:
-    digits = re.sub(r"\D", "", raw or "")
-    if digits.startswith("91") and len(digits) > 10:
-        digits = digits[-10:]
-    if len(digits) < 8 or len(digits) > 15:
+    """Validate a real phone number and return a stable storage format.
+
+    Indian numbers are stored as the 10-digit national number (matching the
+    seeded demo accounts); other countries use E.164 digits without the ``+``.
+    Random digit strings, alphabetic input, and invalid prefixes are rejected.
+    """
+    value = (raw or "").strip()
+    if not value:
+        raise HTTPException(status_code=400, detail="Enter your phone number.")
+    if re.search(r"[A-Za-z]", value):
         raise HTTPException(
-            status_code=400, detail="Enter a valid phone number (8-15 digits)."
+            status_code=400,
+            detail="Enter a valid mobile number using digits only.",
         )
-    return digits
+
+    try:
+        number = phonenumbers.parse(value, DEFAULT_PHONE_REGION)
+    except phonenumbers.NumberParseException as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a valid mobile number, including the country code if outside India.",
+        ) from exc
+
+    if not phonenumbers.is_possible_number(number) or not phonenumbers.is_valid_number(
+        number
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "That is not a valid mobile number. Indian numbers must be 10 digits "
+                "starting with 6, 7, 8, or 9."
+            ),
+        )
+
+    if phonenumbers.number_type(number) not in _MOBILE_TYPES:
+        raise HTTPException(
+            status_code=400, detail="Enter a mobile number, not a landline."
+        )
+
+    if number.country_code == 91:
+        return str(number.national_number)
+    return phonenumbers.format_number(
+        number, phonenumbers.PhoneNumberFormat.E164
+    ).lstrip("+")
 
 
 def resolve_authority_department(

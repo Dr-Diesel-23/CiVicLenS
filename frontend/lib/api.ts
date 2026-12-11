@@ -160,6 +160,18 @@ export interface ReportQuery {
   limit?: number;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function request<T>(
   path: string,
   init?: RequestInit,
@@ -177,10 +189,15 @@ async function request<T>(
 
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
+    let code: string | undefined;
     try {
       const body = (await response.json()) as { detail?: unknown };
       if (typeof body.detail === "string") {
         detail = body.detail;
+      } else if (body.detail && typeof body.detail === "object") {
+        const structured = body.detail as { message?: unknown; code?: unknown };
+        if (typeof structured.message === "string") detail = structured.message;
+        if (typeof structured.code === "string") code = structured.code;
       } else if (Array.isArray(body.detail)) {
         const first = body.detail[0] as { msg?: string } | undefined;
         if (first?.msg) detail = first.msg;
@@ -188,7 +205,7 @@ async function request<T>(
     } catch {
       // keep the generic message
     }
-    throw new Error(detail);
+    throw new ApiError(detail, response.status, code);
   }
 
   if (response.status === 204) return undefined as T;
@@ -275,6 +292,8 @@ export interface OtpRequestOut {
   expires_in: number;
   resend_in: number;
   delivery: string;
+  is_new_user: boolean;
+  name: string | null;
   debug_code: string | null;
 }
 
@@ -285,7 +304,7 @@ export interface OtpVerifyIn {
 }
 
 export function requestOtp(input: {
-  name: string;
+  name?: string;
   phone: string;
   authorityCode?: string;
   departmentId?: string;
@@ -294,7 +313,7 @@ export function requestOtp(input: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      name: input.name,
+      name: input.name || null,
       phone: input.phone,
       authority_code: input.authorityCode || null,
       department_id: input.departmentId || null,

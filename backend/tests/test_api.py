@@ -371,6 +371,8 @@ def test_otp_request_and_verify(client):
     assert payload["debug_code"] is not None
     assert len(payload["debug_code"]) == 6
     assert payload["expires_in"] > 0
+    assert payload["is_new_user"] is True
+    assert payload["name"] == "Asha R."
 
     verify = client.post(
         "/api/auth/otp/verify",
@@ -456,6 +458,53 @@ def test_otp_rate_limits_resend(client):
         json={"name": "Resend User", "phone": "9876500103"},
     )
     assert second.status_code == 429
+
+
+def test_otp_new_number_requires_name(client):
+    response = client.post(
+        "/api/auth/otp/request",
+        json={"phone": "9876500120"},
+    )
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "registration_required"
+    assert "name" in detail["message"].lower()
+
+
+def test_otp_recurring_login_does_not_need_name(client):
+    # Create the account through the legacy endpoint, then sign in with OTP
+    # using only the phone number.
+    created = _login(client, "9876500121", "Returning Citizen")
+    assert created.status_code == 200
+
+    response = client.post(
+        "/api/auth/otp/request",
+        json={"phone": "9876500121"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["is_new_user"] is False
+    assert payload["name"] == "Returning Citizen"
+
+    verify = client.post(
+        "/api/auth/otp/verify",
+        json={
+            "challenge_id": payload["challenge_id"],
+            "phone": "9876500121",
+            "code": payload["debug_code"],
+        },
+    )
+    assert verify.status_code == 200
+    assert verify.json()["user"]["name"] == "Returning Citizen"
+
+
+def test_phone_validation_rejects_fake_numbers(client):
+    for bad_phone in ("1234567890", "0000000000", "abcdefghij"):
+        response = client.post(
+            "/api/auth/otp/request",
+            json={"name": "Fake Number", "phone": bad_phone},
+        )
+        assert response.status_code == 400, (bad_phone, response.text)
 
 
 def test_otp_rejects_expired_code(client):

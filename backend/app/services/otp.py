@@ -48,8 +48,8 @@ def _new_code() -> str:
 def _e164(phone: str) -> str:
     if phone.startswith("+"):
         return phone
-    if len(phone) == 10:
-        return f"{settings.otp_country_code}{phone}"
+    if len(phone) == 10 and phone[0] in "6789":
+        return f"+91{phone}"
     return f"+{phone}"
 
 
@@ -98,14 +98,63 @@ def _send_twilio(phone: str, code: str) -> None:
         )
 
 
+def _send_fast2sms(phone: str, code: str) -> None:
+    """Send an OTP through Fast2SMS (India)."""
+    if not settings.fast2sms_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "SMS delivery is not configured. Add FAST2SMS_API_KEY to "
+                "backend/.env or use OTP_DELIVERY=console for the demo."
+            ),
+        )
+
+    payload: dict[str, str] = {
+        "route": settings.fast2sms_route or "otp",
+        "variables_values": code,
+        "numbers": phone[-10:] if phone.startswith("91") else phone,
+    }
+    if settings.fast2sms_sender_id:
+        payload["sender_id"] = settings.fast2sms_sender_id
+
+    try:
+        response = httpx.post(
+            "https://www.fast2sms.com/dev/bulkV2",
+            json=payload,
+            headers={
+                "authorization": settings.fast2sms_api_key or "",
+                "Content-Type": "application/json",
+            },
+            timeout=12,
+        )
+        body = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Fast2SMS request failed: %s", exc)
+        raise HTTPException(
+            status_code=502, detail="Could not send the SMS code. Try again."
+        ) from exc
+
+    if response.status_code >= 400 or not body.get("return", False):
+        logger.warning(
+            "Fast2SMS returned %s: %s", response.status_code, str(body)[:300]
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=body.get("message") or "Could not send the SMS code. Try again.",
+        )
+
+
 def deliver_code(phone: str, code: str) -> str:
     if settings.otp_delivery == "twilio":
         _send_twilio(phone, code)
         return "sms"
+    if settings.otp_delivery == "fast2sms":
+        _send_fast2sms(phone, code)
+        return "sms"
 
     logger.warning(
-        "DEMO OTP for %s is %s (valid for %ss). Set OTP_DELIVERY=twilio "
-        "to send real SMS messages.",
+        "DEMO OTP for %s is %s (valid for %ss). Set OTP_DELIVERY=twilio or "
+        "fast2sms with credentials to send real SMS messages.",
         mask_phone(phone),
         code,
         settings.otp_ttl_seconds,
@@ -116,16 +165,13 @@ def deliver_code(phone: str, code: str) -> str:
 def request_challenge(
     db: Session,
     *,
-    name: str,
+    name: str | None,
     phone_raw: str,
     authority_code: str | None,
     department_id: str | None,
     request_ip: str | None,
-) -> tuple[OtpChallenge, str, str]:
+) -> tuple[OtpChallenge, str, str, bool]:
     phone = normalize_phone(phone_raw)
-    clean_name = " ".join(name.split())
-    if len(clean_name) < 2:
-        raise HTTPException(status_code=400, detail="Enter your full name.")
 
     department = resolve_authority_department(db, authority_code, department_id)
     role = "authority" if department is not None else "citizen"
@@ -139,6 +185,25 @@ def request_challenge(
                 "Authority tab and enter the access code."
             ),
         )
+
+    clean_name = " ".join((name or "").split())
+    is_new_user = existing is None
+    if is_new_user:
+        # Registration needs a name; recurring logins do not.
+        if len(clean_name) < 2:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "registration_required",
+                    "message": (
+                        "This mobile number is not registered yet. Enter your "
+                        "name to create an account."
+                    ),
+                },
+            )
+    else:
+        # Keep the stored name; never rename an account from the login form.
+        clean_name = existing.name
 
     now = datetime.now(timezone.utc)
     latest = db.scalar(
@@ -212,7 +277,7 @@ def request_challenge(
         raise
 
     db.refresh(challenge)
-    return challenge, code, delivery
+    return challenge, code, delivery, is_new_user
 
 
 def verify_challenge(

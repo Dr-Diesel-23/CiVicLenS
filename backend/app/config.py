@@ -35,8 +35,8 @@ class Settings(BaseSettings):
 
     # OTP delivery. "console" prints the code to the API log and, in
     # development, returns it to the UI so the demo works without an SMS
-    # provider. "twilio" sends a real SMS when the credentials below are set.
-    otp_delivery: str = "console"  # console | twilio
+    # provider. "twilio" and "fast2sms" send real SMS when configured.
+    otp_delivery: str = "console"  # console | twilio | fast2sms
     otp_debug_return: bool = True
     otp_ttl_seconds: int = 300
     otp_resend_seconds: int = 30
@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     twilio_auth_token: str | None = None
     twilio_from_number: str | None = None
     twilio_messaging_service_sid: str | None = None
+    fast2sms_api_key: str | None = None
+    fast2sms_sender_id: str | None = None
+    fast2sms_route: str = "otp"
 
     # Optional OpenAI-compatible vision model. Without a key the API falls back
     # to a deterministic keyword classifier so the demo always works offline.
@@ -131,6 +134,10 @@ class Settings(BaseSettings):
             and self.twilio_auth_token
             and (self.twilio_from_number or self.twilio_messaging_service_sid)
         )
+
+    @property
+    def fast2sms_enabled(self) -> bool:
+        return bool(self.otp_delivery == "fast2sms" and self.fast2sms_api_key)
 
 
 @lru_cache
