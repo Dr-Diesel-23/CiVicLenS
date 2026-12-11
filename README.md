@@ -126,8 +126,36 @@ Authentication is passwordless and uses a one-time code:
    stored name is reused.
 
 In local/demo mode (`OTP_DELIVERY=console`) the code is printed to the API log and shown in
-the sign-in dialog. To send real SMS set `OTP_DELIVERY=fast2sms` with `FAST2SMS_API_KEY`
-(India) or `OTP_DELIVERY=twilio` with Twilio credentials, then restart the API.
+the sign-in dialog. **No SMS is sent in this mode** — that is why the dialog says “Demo mode”.
+
+### Sending real OTP SMS
+
+Pick one provider, add its keys to `backend/.env`, then restart the API (the backend reads
+`.env` at startup):
+
+**Fast2SMS (India, easiest for this demo)**
+
+```env
+OTP_DELIVERY=fast2sms
+FAST2SMS_API_KEY=your-key-from-fast2sms-dashboard
+FAST2SMS_SENDER_ID=
+FAST2SMS_ROUTE=otp
+```
+
+Create an account at <https://www.fast2sms.com>, open **Dev API**, and copy the key. The OTP
+route needs a little credit and may require DLT/website verification for production traffic.
+
+**Twilio (international)**
+
+```env
+OTP_DELIVERY=twilio
+TWILIO_ACCOUNT_SID=AC...
+TWILIO_AUTH_TOKEN=...
+TWILIO_FROM_NUMBER=+91...
+```
+
+Verify the destination number in the Twilio console when using a trial account. On failure
+the API returns an error instead of silently pretending the code was sent.
 
 | Role | How to sign in | What it unlocks |
 |---|---|---|

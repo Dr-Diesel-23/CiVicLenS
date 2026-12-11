@@ -36,6 +36,7 @@ export default function AuthDialog({
   const [resendWait, setResendWait] = useState(0);
   const [phoneMasked, setPhoneMasked] = useState("");
   const [devCode, setDevCode] = useState<string | null>(null);
+  const [delivery, setDelivery] = useState<string>("console");
   const [isNewUser, setIsNewUser] = useState(false);
   const [accountName, setAccountName] = useState<string | null>(null);
 
@@ -53,6 +54,7 @@ export default function AuthDialog({
     setChallengeId(null);
     setPhoneMasked("");
     setDevCode(null);
+    setDelivery("console");
     setOtp("");
     setAccessCode("");
     setError(null);
@@ -98,6 +100,7 @@ export default function AuthDialog({
       setChallengeId(response.challenge_id);
       setPhoneMasked(response.phone_masked);
       setDevCode(response.debug_code);
+      setDelivery(response.delivery);
       setIsNewUser(response.is_new_user);
       setAccountName(response.name);
       setStep("verify");
@@ -136,6 +139,7 @@ export default function AuthDialog({
       setChallengeId(null);
       setPhoneMasked("");
       setDevCode(null);
+      setDelivery("console");
       setNeedsName(false);
       setIsNewUser(false);
       setAccountName(null);
@@ -310,7 +314,9 @@ export default function AuthDialog({
             <>
               <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
                 {isNewUser ? "Creating your account. " : ""}
-                Code sent to {phoneMasked || phone}. Enter the 6-digit code.
+                {delivery === "console"
+                  ? `Demo mode: no SMS is sent to ${phoneMasked || phone}. Use the code shown below.`
+                  : `Code sent to ${phoneMasked || phone}. Enter the 6-digit code.`}
               </p>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
                 One-time code
@@ -334,7 +340,9 @@ export default function AuthDialog({
                 {busy ? "Verifying…" : "Verify code"}
               </button>
               <p className="text-[11px] text-slate-400">
-                Didn’t receive it?{" "}
+                {delivery === "console"
+                  ? "Need a fresh code? "
+                  : "Didn’t receive it? "}
                 {resendWait > 0 ? (
                   `Request again in ${resendWait}s`
                 ) : (
