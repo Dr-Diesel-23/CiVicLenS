@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     fast2sms_api_key: str | None = None
     fast2sms_sender_id: str | None = None
     fast2sms_route: str = "otp"
+    fast2sms_otp_id: str | None = None
+    fast2sms_variables_values: str | None = None
 
     # Optional OpenAI-compatible vision model. Without a key the API falls back
     # to a deterministic keyword classifier so the demo always works offline.

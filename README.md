@@ -138,12 +138,18 @@ Pick one provider, add its keys to `backend/.env`, then restart the API (the bac
 ```env
 OTP_DELIVERY=fast2sms
 FAST2SMS_API_KEY=your-key-from-fast2sms-dashboard
-FAST2SMS_SENDER_ID=
 FAST2SMS_ROUTE=otp
+FAST2SMS_SENDER_ID=
+# Optional, for the newer /dev/otp/send OTP API:
+FAST2SMS_OTP_ID=
+FAST2SMS_VARIABLES_VALUES=
 ```
 
 Create an account at <https://www.fast2sms.com>, open **Dev API**, and copy the key. The OTP
 route needs a little credit and may require DLT/website verification for production traffic.
+If you create an OTP template in Fast2SMS, put its ID in `FAST2SMS_OTP_ID`; CivicLens will send
+your generated code through that template. Set `FAST2SMS_ROUTE=q` to send a plain-text
+Quick SMS instead.
 
 **Twilio (international)**
 
@@ -204,7 +210,9 @@ Backend `.env` (see `backend/.env.example`):
 | `OTP_MAX_PER_HOUR` | `6` | Codes per phone per hour |
 | `FAST2SMS_API_KEY` | unset | Fast2SMS key when `OTP_DELIVERY=fast2sms` |
 | `FAST2SMS_SENDER_ID` | unset | Optional Fast2SMS sender ID |
-| `FAST2SMS_ROUTE` | `otp` | Fast2SMS route |
+| `FAST2SMS_ROUTE` | `otp` | Fast2SMS route (`otp` or `q`) |
+| `FAST2SMS_OTP_ID` | unset | Optional Fast2SMS OTP template ID (`/dev/otp/send`) |
+| `FAST2SMS_VARIABLES_VALUES` | unset | Optional template variables, e.g. `{otp}` |
 | `TWILIO_ACCOUNT_SID` | unset | Twilio credentials when `OTP_DELIVERY=twilio` |
 | `TWILIO_AUTH_TOKEN` | unset | Twilio auth token |
 | `TWILIO_FROM_NUMBER` | unset | Twilio sender number |
@@ -368,7 +376,7 @@ cd backend
 
 ```bash
 cd backend
-.venv\Scripts\python.exe -m pytest        # 23 API tests, SQLite
+.venv\Scripts\python.exe -m pytest        # 24 API tests, SQLite
 cd ..\frontend
 node .\node_modules\typescript\bin\tsc --noEmit
 npm run build

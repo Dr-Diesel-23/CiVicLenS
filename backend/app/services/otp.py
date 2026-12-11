@@ -109,24 +109,59 @@ def _send_fast2sms(phone: str, code: str) -> None:
             ),
         )
 
-    payload: dict[str, str] = {
-        "route": settings.fast2sms_route or "otp",
-        "variables_values": code,
-        "numbers": phone[-10:] if phone.startswith("91") else phone,
+    number = phone[2:] if len(phone) > 10 and phone.startswith("91") else phone
+    if len(number) != 10 or not number.isdigit():
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Fast2SMS can only deliver to Indian 10-digit mobile numbers. "
+                "Use a +91 number or switch to Twilio for other countries."
+            ),
+        )
+
+    headers = {
+        "authorization": settings.fast2sms_api_key or "",
+        "Content-Type": "application/json",
     }
-    if settings.fast2sms_sender_id:
-        payload["sender_id"] = settings.fast2sms_sender_id
+    route = (settings.fast2sms_route or "otp").lower()
+
+    if settings.fast2sms_otp_id:
+        # New OTP API: sends our generated code through a pre-approved template.
+        endpoint = "https://www.fast2sms.com/dev/otp/send"
+        payload: dict[str, str | int] = {
+            "mobile": number,
+            "otp_id": settings.fast2sms_otp_id,
+            "otp": code,
+            "otp_expiry": max(1, (settings.otp_ttl_seconds + 59) // 60),
+            "otp_length": len(code),
+        }
+        if settings.fast2sms_variables_values:
+            payload["variables_values"] = settings.fast2sms_variables_values
+    elif route == "q":
+        # Quick SMS: send a readable message instead of an OTP template.
+        endpoint = "https://www.fast2sms.com/dev/bulkV2"
+        payload = {
+            "route": "q",
+            "message": (
+                f"CivicLens OTP is {code}. Valid for "
+                f"{max(1, (settings.otp_ttl_seconds + 59) // 60)} minutes. "
+                "Do not share this code."
+            ),
+            "language": "english",
+            "numbers": number,
+        }
+    else:
+        endpoint = "https://www.fast2sms.com/dev/bulkV2"
+        payload = {
+            "route": route,
+            "variables_values": code,
+            "numbers": number,
+        }
+        if settings.fast2sms_sender_id:
+            payload["sender_id"] = settings.fast2sms_sender_id
 
     try:
-        response = httpx.post(
-            "https://www.fast2sms.com/dev/bulkV2",
-            json=payload,
-            headers={
-                "authorization": settings.fast2sms_api_key or "",
-                "Content-Type": "application/json",
-            },
-            timeout=12,
-        )
+        response = httpx.post(endpoint, json=payload, headers=headers, timeout=12)
         body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Fast2SMS request failed: %s", exc)
@@ -138,9 +173,12 @@ def _send_fast2sms(phone: str, code: str) -> None:
         logger.warning(
             "Fast2SMS returned %s: %s", response.status_code, str(body)[:300]
         )
+        message = body.get("message")
+        if isinstance(message, list):
+            message = "; ".join(str(item) for item in message)
         raise HTTPException(
             status_code=502,
-            detail=body.get("message") or "Could not send the SMS code. Try again.",
+            detail=message or "Could not send the SMS code. Try again.",
         )
 
 

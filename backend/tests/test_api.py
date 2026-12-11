@@ -393,6 +393,43 @@ def test_otp_request_and_verify(client):
     assert me.json()["telegram_linked"] is False
 
 
+def test_otp_fast2sms_uses_template_and_hides_code(client, monkeypatch):
+    from app.services import otp as otp_service
+
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"return": True, "message": "OTP sent successfully"}
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return FakeResponse()
+
+    monkeypatch.setattr(settings, "otp_delivery", "fast2sms")
+    monkeypatch.setattr(settings, "fast2sms_api_key", "test-key")
+    monkeypatch.setattr(settings, "fast2sms_otp_id", "template-1")
+    monkeypatch.setattr(otp_service.httpx, "post", fake_post)
+
+    response = client.post(
+        "/api/auth/otp/request",
+        json={"name": "SMS User", "phone": "9876500130"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["delivery"] == "sms"
+    # Never leak the code to the browser once real SMS is configured.
+    assert payload["debug_code"] is None
+    assert str(captured["url"]).endswith("/dev/otp/send")
+    body = captured["json"]
+    assert body["mobile"] == "9876500130"
+    assert body["otp_id"] == "template-1"
+    assert len(body["otp"]) == settings.otp_length
+
+
 def test_otp_verifies_authority_with_code(client):
     response = client.post(
         "/api/auth/otp/request",
