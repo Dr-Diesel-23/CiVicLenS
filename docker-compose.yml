@@ -16,7 +16,9 @@ services:
       retries: 10
 
   api:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       DATABASE_URL: postgresql+psycopg://civiclens:civiclens@db:5432/civiclens
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
@@ -45,14 +47,14 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./backend/media:/app/media
+      - ./backend/media:/app/backend/media
     depends_on:
       db:
         condition: service_healthy
 
   web:
     build:
-      context: .
+      context: ./frontend
       args:
         NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
         NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY:-}

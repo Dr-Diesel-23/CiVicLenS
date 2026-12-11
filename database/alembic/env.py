@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import sys
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from app import models  # noqa: F401 - register models with metadata
-from app.config import settings
-from app.database import Base
+# The SQLAlchemy models live in backend/app. Resolve that folder relative to
+# this file so migrations work no matter which directory Alembic is run from
+# (repository root locally, /app in the Docker image).
+BACKEND_DIR = Path(__file__).resolve().parents[2] / "backend"
+if BACKEND_DIR.is_dir() and str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app import models  # noqa: E402,F401 - register models with metadata
+from app.config import settings  # noqa: E402
+from app.database import Base  # noqa: E402
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

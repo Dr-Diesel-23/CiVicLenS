@@ -6,12 +6,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# Build context is the repository root so the image can include both the
+# backend application and the database migrations.
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install --no-cache-dir -r ./backend/requirements.txt
 
-COPY . .
-RUN mkdir -p /app/media
+COPY backend ./backend
+COPY database ./database
 
+RUN mkdir -p /app/backend/media
+
+WORKDIR /app/backend
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "alembic -c ../database/alembic.ini upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]

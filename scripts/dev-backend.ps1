@@ -20,7 +20,7 @@ try {
         Write-Host "Created backend/.env from .env.example"
     }
 
-    & ".venv\Scripts\python.exe" -m alembic upgrade head
+    & ".venv\Scripts\python.exe" -m alembic -c "..\database\alembic.ini" upgrade head
     & ".venv\Scripts\python.exe" -m uvicorn app.main:app --reload --port $Port
 }
 finally {

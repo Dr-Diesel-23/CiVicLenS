@@ -38,9 +38,11 @@ if not exist "backend\.env" (
     echo [2/5] backend\.env found.
 )
 
-if not exist "node_modules" (
+if not exist "frontend\node_modules" (
     echo [3/5] Installing frontend dependencies...
-    call npm install || goto :error
+    pushd "frontend"
+    call npm install || (popd & goto :error)
+    popd
 ) else (
     echo [3/5] Frontend dependencies found.
 )
@@ -51,7 +53,7 @@ if errorlevel 1 goto :error
 
 echo [5/5] Applying database migrations...
 pushd "backend"
-".venv\Scripts\python.exe" -m alembic upgrade head
+".venv\Scripts\python.exe" -m alembic -c "..\database\alembic.ini" upgrade head
 if errorlevel 1 (
     popd
     goto :error
@@ -69,7 +71,7 @@ if errorlevel 1 (
 echo Starting Next.js on http://localhost:3000 ...
 netstat -ano | findstr /C:":3000 " | findstr /C:"LISTENING" >nul
 if errorlevel 1 (
-    start "CivicLens Web" /D "%ROOT%" cmd /k "npm run dev"
+    start "CivicLens Web" /D "%ROOT%\frontend" cmd /k "npm run dev"
 ) else (
     echo   Port 3000 is already in use - not starting another web server.
 )

@@ -1,10 +1,13 @@
-node_modules
-.next
+# Root build context for the backend image. Keeps Docker from sending the
+# frontend's node_modules and other heavy local folders.
 .git
-*.log
+**/__pycache__
+**/*.py[cod]
+frontend/node_modules
+frontend/.next
+frontend/.env*
 backend/.venv
-backend/.pgdata
-backend/media
 backend/.env
-backend/**/__pycache__
-**/*.db
+backend/media
+database/.pgdata
+*.db

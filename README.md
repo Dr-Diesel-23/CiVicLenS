@@ -49,23 +49,25 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
 ## Repository layout
 
 ```
-app/                  Next.js pages (single-page reporter + tracker + authority console)
-components/           Map picker, report cards, auth dialog, authority queue, alerts panel
-lib/api.ts            Typed FastAPI client
-lib/analytics.ts      PostHog + optional Plausible wrapper (no-op without keys)
-lib/push.ts           Web Push subscription helpers
-lib/session.ts        Demo auth token + user storage
-lib/grievances.ts     Domain types, localStorage cache, API mapping
-lib/ui.ts             Status/SLA badges and formatting helpers
-instrumentation*.ts   Sentry + analytics client/server startup
-public/sw.js          Service worker for Web Push notifications
+frontend/             Next.js app
+  app/                Pages (reporter, tracker, authority console)
+  components/         Map picker, report cards, auth dialog, authority queue, alerts panel
+  lib/api.ts          Typed FastAPI client
+  lib/analytics.ts    PostHog + optional Plausible wrapper (no-op without keys)
+  lib/push.ts         Web Push subscription helpers
+  lib/session.ts      Auth token + user storage
+  lib/grievances.ts   Domain types, localStorage cache, API mapping
+  lib/ui.ts           Status/SLA badges and formatting helpers
+  instrumentation*.ts Sentry + analytics client/server startup
+  public/sw.js        Service worker for Web Push notifications
 backend/app/          FastAPI application
   routers/            meta, auth, reports, classify, geo, alerts, social
-  services/           classifier, auth, storage, geo, geocode, telegram, push, X
+  services/           classifier, auth, otp, storage, geo, geocode, telegram, push, X
   models.py           SQLAlchemy schema
-backend/alembic/      Migrations
 backend/tests/        pytest suite (SQLite)
-scripts/              Local Postgres + backend runners
+database/alembic/     Migrations
+database/.pgdata/     Local PostgreSQL data (git-ignored)
+scripts/              Local Postgres, backend, and full-stack runners
 docker-compose.yml    db + api + web
 ```
 
@@ -100,6 +102,7 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-backend.ps1
 
 ```powershell
 # 3) Frontend (in a third terminal)
+cd frontend
 npm install
 npm run dev
 ```
@@ -114,13 +117,14 @@ http://localhost:8000/docs.
 
 ## Demo accounts
 
-The prototype uses a name + phone number instead of SMS/OTP. Any phone number creates or
-restores an account.
+The prototype signs in with a one-time code sent to the phone number. In local/demo mode
+(`OTP_DELIVERY=console`) the code is printed to the API log and returned in the dialog;
+set `OTP_DELIVERY=twilio` with Twilio credentials for real SMS.
 
 | Role | How to sign in | What it unlocks |
 |---|---|---|
-| Citizen | **Sign in → Citizen**, any name and phone | My reports, report ownership |
-| Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH` | Department queue, SLA/overdue view, status updates |
+| Citizen | **Sign in → Citizen**, any name and phone, then enter the OTP | My reports, report ownership |
+| Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH`, then enter the OTP | Department queue, SLA/overdue view, status updates |
 
 The authority code is configurable with `AUTHORITY_ACCESS_CODE`. It is **not shown in
 the UI** — share it only with evaluators/authority users. Citizens never see the
@@ -130,7 +134,7 @@ reports remain trackable by tracking number.
 
 ## Configuration
 
-Frontend `.env.local` (see `.env.example`):
+Frontend `.env.local` (see `frontend/.env.example`):
 
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
@@ -153,8 +157,19 @@ Backend `.env` (see `backend/.env.example`):
 | `MAX_UPLOAD_BYTES` | `8388608` | 8 MB image limit |
 | `SEED_DEMO` | `true` | Insert demo reports on first boot |
 | `AUTHORITY_ACCESS_CODE` | `CIVIC-AUTH` | Shared code required for authority sign-in |
+| `ALLOW_LEGACY_LOGIN` | `false` | Re-enable the old passwordless `/api/auth/login` endpoint |
 | `AUTH_TOKEN_TTL_DAYS` | `30` | Demo bearer-token lifetime |
-| `AUTH_SECRET` | `change-this-demo-secret` | HMAC secret for demo tokens — change before deploying |
+| `AUTH_SECRET` | `change-this-demo-secret` | HMAC secret for tokens and OTP hashes — change before deploying |
+| `OTP_DELIVERY` | `console` | `console` (log/return code) or `twilio` (real SMS) |
+| `OTP_DEBUG_RETURN` | `true` | Return the code to the browser in non-production console mode |
+| `OTP_TTL_SECONDS` | `300` | OTP validity |
+| `OTP_RESEND_SECONDS` | `30` | Minimum wait between code requests |
+| `OTP_MAX_ATTEMPTS` | `5` | Wrong-code attempts before the challenge is locked |
+| `OTP_MAX_PER_HOUR` | `6` | Codes per phone per hour |
+| `TWILIO_ACCOUNT_SID` | unset | Twilio credentials when `OTP_DELIVERY=twilio` |
+| `TWILIO_AUTH_TOKEN` | unset | Twilio auth token |
+| `TWILIO_FROM_NUMBER` | unset | Twilio sender number |
+| `TWILIO_MESSAGING_SERVICE_SID` | unset | Optional Twilio messaging service |
 | `VLM_API_KEY` | unset | Enables vision classification |
 | `VLM_BASE_URL` | Gemini OpenAI-compatible URL | Any OpenAI-compatible API |
 | `VLM_MODEL` | `gemini-2.0-flash` | Vision model name |
@@ -260,7 +275,9 @@ Both are no-ops when unconfigured, and analytics failures never block the app.
 |---|---|---|
 | `GET` | `/api/health` | Liveness, classifier mode, live integrations |
 | `GET` | `/api/meta` | Departments, categories, localities, statuses, integrations |
-| `POST` | `/api/auth/login` | Demo sign-in (`name`, `phone`, optional `role`, `department_id`, `access_code`) |
+| `POST` | `/api/auth/otp/request` | Start sign-in/registration: `name`, `phone`, optional authority `authority_code` + `department_id` |
+| `POST` | `/api/auth/otp/verify` | Verify the one-time code → bearer token |
+| `POST` | `/api/auth/login` | Legacy passwordless sign-in (only when `ALLOW_LEGACY_LOGIN=true`) |
 | `GET` | `/api/auth/me` | Current user from `Authorization: Bearer <token>` |
 | `POST` | `/api/auth/logout` | Client-side sign-out acknowledgement |
 | `GET` | `/api/geo/reverse` | Cached Nominatim reverse geocode (`lat`, `lng`) |
@@ -293,33 +310,34 @@ curl -X POST http://localhost:8000/api/reports \
 
 ## Database
 
-Seven tables: `departments`, `categories`, `reports`, `status_events`, `users`,
-`push_subscriptions`, and `geocode_cache`. `reports` stores the image URL/hash, AI
+Eight tables: `departments`, `categories`, `reports`, `status_events`, `users`,
+`push_subscriptions`, `geocode_cache`, and `otp_challenges`. `reports` stores the image URL/hash, AI
 suggestion metadata, coordinates, street address, authority remark, optional `user_id`
 owner, action flags, and X post metadata; `status_events` is the audit trail.
-`users` also holds Telegram link state, `push_subscriptions` holds one row per device, and
-`geocode_cache` caches Nominatim responses. SLA targets are derived per category
+`users` also holds Telegram link state, `push_subscriptions` holds one row per device,
+`geocode_cache` caches Nominatim responses, and `otp_challenges` holds hashed, expiring
+one-time codes. SLA targets are derived per category
 (water/power 24h, traffic 12h, garbage 48h, potholes/streetlight 72h). Migrations live in
-`backend/alembic/versions`.
+`database/alembic/versions`.
 
 ```bash
 cd backend
-.venv\Scripts\python.exe -m alembic upgrade head
+.venv\Scripts\python.exe -m alembic -c ..\database\alembic.ini upgrade head
 ```
 
 ## Tests
 
 ```bash
 cd backend
-.venv\Scripts\python.exe -m pytest        # 15 API tests, SQLite
-cd ..
+.venv\Scripts\python.exe -m pytest        # 20 API tests, SQLite
+cd ..\frontend
 node .\node_modules\typescript\bin\tsc --noEmit
 npm run build
 ```
 
 ## Roadmap
 
-- Real authority integration (email/WhatsApp/portal APIs) and production identity (phone OTP).
+- Real authority integration (email/WhatsApp/portal APIs) and production SMS/email OTP delivery.
 - Object storage (S3/R2/MinIO) with presigned uploads and image moderation.
 - PostGIS spatial index + clustering for duplicates and heatmaps.
 - SLA escalation jobs plus email/WhatsApp notification channels.

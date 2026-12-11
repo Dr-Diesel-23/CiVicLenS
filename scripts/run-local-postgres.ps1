@@ -14,7 +14,7 @@ if (-not (Test-Path (Join-Path $pgBin "initdb.exe"))) {
     throw "PostgreSQL binaries not found. Set PG_BIN to the folder containing initdb.exe."
 }
 
-$dataDir = Join-Path $PSScriptRoot "..\backend\.pgdata"
+$dataDir = Join-Path $PSScriptRoot "..\database\.pgdata"
 $dataDir = [System.IO.Path]::GetFullPath($dataDir)
 
 if (-not (Test-Path (Join-Path $dataDir "PG_VERSION"))) {
