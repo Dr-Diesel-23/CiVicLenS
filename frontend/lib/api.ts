@@ -194,13 +194,13 @@ async function request<T>(
       const body = (await response.json()) as { detail?: unknown };
       if (typeof body.detail === "string") {
         detail = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        const first = body.detail[0] as { msg?: string } | undefined;
+        if (first?.msg) detail = first.msg;
       } else if (body.detail && typeof body.detail === "object") {
         const structured = body.detail as { message?: unknown; code?: unknown };
         if (typeof structured.message === "string") detail = structured.message;
         if (typeof structured.code === "string") code = structured.code;
-      } else if (Array.isArray(body.detail)) {
-        const first = body.detail[0] as { msg?: string } | undefined;
-        if (first?.msg) detail = first.msg;
       }
     } catch {
       // keep the generic message
