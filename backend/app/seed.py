@@ -14,8 +14,20 @@ def seed_reference_data(db: Session) -> None:
     if db.scalar(select(func.count()).select_from(Department)) == 0:
         db.add_all([Department(**department) for department in DEPARTMENTS])
 
-    if db.scalar(select(func.count()).select_from(Category)) == 0:
-        db.add_all([Category(**category) for category in CATEGORIES])
+    # Upsert categories so a new category (for example waterlogging) reaches
+    # an existing local database even when the table already has rows.
+    existing = {
+        category.id: category for category in db.scalars(select(Category)).all()
+    }
+    for data in CATEGORIES:
+        category = existing.get(data["id"])
+        if category is None:
+            db.add(Category(**data))
+        else:
+            category.label = data["label"]
+            category.icon = data["icon"]
+            category.placeholder = data["placeholder"]
+            category.department_id = data["department_id"]
 
     # Seed the demo citizen account used in this README's walkthrough.
     demo_phone = "9876501111"

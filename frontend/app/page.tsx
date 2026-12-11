@@ -6,9 +6,11 @@ import {
   AUTHORITIES,
   BANGALORE_LOCALITIES,
   buildXIntentUrl,
+  detectLocality,
   generateTrackingNumber,
   GRIEVANCE_CATEGORIES,
   isWithinBengaluru,
+  localityPoint,
   nearestLocality,
 } from "@/lib/authorities";
 import {
@@ -94,6 +96,8 @@ export default function Home() {
     GRIEVANCE_CATEGORIES[0].id
   );
   const [locality, setLocality] = useState(BANGALORE_LOCALITIES[0]);
+  const [detectedLocality, setDetectedLocality] = useState<string | null>(null);
+  const localityTouchedRef = useRef(false);
   const [description, setDescription] = useState("");
   const [reporterName, setReporterName] = useState("");
   const [justSubmitted, setJustSubmitted] = useState<Grievance | null>(null);
@@ -235,20 +239,52 @@ export default function Home() {
   }, [imagePreview]);
 
   useEffect(() => {
-    if (!coordinates || mode === "offline" || !integrations.reverse_geocoding) {
+    if (!coordinates) {
       setTimeout(() => setAddress(""), 0);
       return;
     }
 
-    let cancelled = false;
     const { latitude, longitude } = coordinates;
+
+    const fallBackToNearest = () => {
+      if (localityTouchedRef.current) return;
+      const nearest = nearestLocality(latitude, longitude);
+      if (isWithinBengaluru(latitude, longitude)) {
+        setLocality(nearest.name);
+        setLocationHint(
+          `Pin set. Nearest covered locality: ${nearest.name} (${(
+            nearest.distanceMeters / 1000
+          ).toFixed(1)} km). You can change it above.`
+        );
+      }
+    };
+
+    if (mode === "offline" || !integrations.reverse_geocoding) {
+      const fallbackTimer = setTimeout(fallBackToNearest, 0);
+      return () => clearTimeout(fallbackTimer);
+    }
+
+    let cancelled = false;
     const timer = setTimeout(() => {
       reverseGeocode(latitude, longitude)
         .then((result) => {
-          if (!cancelled) setAddress(result.display_name?.trim() || "");
+          if (cancelled) return;
+          setAddress(result.display_name?.trim() || "");
+          const detected = detectLocality(result);
+          if (detected) {
+            setDetectedLocality(detected);
+            if (!localityTouchedRef.current) {
+              setLocality(detected);
+              setLocationHint(
+                `Pin set. Detected ${detected} from the map address — change it above if the ward is wrong.`
+              );
+            }
+          } else {
+            fallBackToNearest();
+          }
         })
         .catch(() => {
-          if (!cancelled) setAddress("");
+          if (!cancelled) fallBackToNearest();
         });
     }, 400);
 
@@ -264,6 +300,10 @@ export default function Home() {
       GRIEVANCE_CATEGORIES[0],
     [selectedCategoryId]
   );
+
+  const aiIsHeuristic = aiResult?.engine === "heuristic";
+  const aiHasEvidence =
+    aiResult != null && (!aiIsHeuristic || aiResult.evidence.length > 0);
 
   const stats = useMemo(() => {
     const total = grievances.length;
@@ -358,11 +398,16 @@ export default function Home() {
         engine: result.engine,
         severity: result.severity,
         confidence: Math.round(result.confidence * 100),
+        evidence: result.evidence.join(", "),
       });
-      if (GRIEVANCE_CATEGORIES.some((c) => c.id === result.category_id)) {
-        setSelectedCategoryId(result.category_id);
+      const hasEvidence =
+        result.engine !== "heuristic" || result.evidence.length > 0;
+      if (hasEvidence) {
+        if (GRIEVANCE_CATEGORIES.some((c) => c.id === result.category_id)) {
+          setSelectedCategoryId(result.category_id);
+        }
+        setDescription((prev) => (prev.trim() ? prev : result.description));
       }
-      setDescription((prev) => (prev.trim() ? prev : result.description));
     } catch (error) {
       setAiError(
         error instanceof Error
@@ -396,16 +441,22 @@ export default function Home() {
 
   function applyAiSuggestion() {
     if (!aiResult) return;
-    if (GRIEVANCE_CATEGORIES.some((c) => c.id === aiResult.category_id)) {
+    const hasEvidence =
+      aiResult.engine !== "heuristic" || aiResult.evidence.length > 0;
+    if (
+      hasEvidence &&
+      GRIEVANCE_CATEGORIES.some((c) => c.id === aiResult.category_id)
+    ) {
       setSelectedCategoryId(aiResult.category_id);
     }
-    setDescription(aiResult.description);
+    if (hasEvidence) setDescription(aiResult.description);
   }
 
   function adoptCoordinates(next: MapCoordinates, accuracyMeters?: number) {
     setCoordinates(next);
     setAddress(null);
     setLocationError(null);
+    localityTouchedRef.current = false;
 
     const nearest = nearestLocality(next.latitude, next.longitude);
     const km = nearest.distanceMeters / 1000;
@@ -413,12 +464,18 @@ export default function Home() {
       accuracyMeters != null ? ` (±${Math.round(accuracyMeters)} m)` : "";
 
     if (isWithinBengaluru(next.latitude, next.longitude)) {
-      setLocality(nearest.name);
-      setLocationHint(
-        `Pin set${accuracy}. Nearest covered ward: ${nearest.name} (${km.toFixed(
-          1
-        )} km). You can change it above.`
-      );
+      if (mode === "offline" || !integrations.reverse_geocoding) {
+        setLocality(nearest.name);
+        setLocationHint(
+          `Pin set${accuracy}. Nearest covered locality: ${nearest.name} (${km.toFixed(
+            1
+          )} km). You can change it above.`
+        );
+      } else {
+        setLocationHint(
+          `Pin set${accuracy}. Reading the area from the map address…`
+        );
+      }
     } else {
       setLocationHint(
         `Pin set${accuracy}, but this looks outside Bengaluru. Pick the closest ward manually.`
@@ -958,14 +1015,27 @@ export default function Home() {
                     )}
 
                     {aiResult && (
-                      <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                      <div
+                        className={`mt-3 rounded-xl border p-3 ${
+                          aiHasEvidence
+                            ? "border-indigo-200 bg-indigo-50/60"
+                            : "border-amber-200 bg-amber-50/60"
+                        }`}
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-indigo-800">
-                            AI suggestion
+                          <span
+                            className={`text-xs font-semibold uppercase tracking-wider ${
+                              aiHasEvidence ? "text-indigo-800" : "text-amber-800"
+                            }`}
+                          >
+                            {aiIsHeuristic
+                              ? "Keyword suggestion"
+                              : "AI suggestion"}
                           </span>
                           <div className="flex items-center gap-1.5 text-[11px]">
                             <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-indigo-700">
-                              {Math.round(aiResult.confidence * 100)}% confidence
+                              {Math.round(aiResult.confidence * 100)}%{" "}
+                              {aiIsHeuristic ? "keyword match" : "confidence"}
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 font-semibold capitalize ${SEVERITY_BADGE[aiResult.severity]}`}
@@ -974,6 +1044,18 @@ export default function Home() {
                             </span>
                           </div>
                         </div>
+                        {aiIsHeuristic && aiResult.evidence.length > 0 && (
+                          <p className="mt-1.5 text-[11px] font-medium text-emerald-800">
+                            Matched in your description:{" "}
+                            {aiResult.evidence.join(", ")}
+                          </p>
+                        )}
+                        {aiIsHeuristic && aiResult.evidence.length === 0 && (
+                          <p className="mt-1.5 text-[11px] font-semibold text-amber-800">
+                            No matching keywords found. Add a short description
+                            such as “deep pothole” or choose a category manually.
+                          </p>
+                        )}
                         <p className="mt-1.5 text-sm font-semibold text-slate-900">
                           {aiResult.title}
                         </p>
@@ -990,7 +1072,8 @@ export default function Home() {
                           <button
                             type="button"
                             onClick={applyAiSuggestion}
-                            className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                            disabled={!aiHasEvidence}
+                            className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             Apply to form
                           </button>
@@ -1084,11 +1167,18 @@ export default function Home() {
                       id="locality"
                       value={locality}
                       onChange={(e) => {
+                        localityTouchedRef.current = true;
                         setLocality(e.target.value);
                         setLocationHint(null);
                       }}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
                     >
+                      {detectedLocality &&
+                        !BANGALORE_LOCALITIES.includes(detectedLocality) && (
+                          <option value={detectedLocality}>
+                            {detectedLocality} (detected from pin)
+                          </option>
+                        )}
                       {BANGALORE_LOCALITIES.map((loc) => (
                         <option key={loc} value={loc}>
                           {loc}
@@ -1098,7 +1188,11 @@ export default function Home() {
 
                     {showMap && (
                       <div className="mt-2">
-                        <MapPicker value={coordinates} onChange={adoptCoordinates} />
+                        <MapPicker
+                          value={coordinates}
+                          center={localityPoint(locality)}
+                          onChange={adoptCoordinates}
+                        />
                       </div>
                     )}
 
@@ -1115,6 +1209,8 @@ export default function Home() {
                               setCoordinates(null);
                               setAddress(null);
                               setLocationHint(null);
+                              setDetectedLocality(null);
+                              localityTouchedRef.current = false;
                             }}
                             className="font-semibold hover:text-emerald-900"
                           >

@@ -93,26 +93,18 @@ export const GRIEVANCE_CATEGORIES: GrievanceCategory[] = [
   },
   {
     id: "traffic",
-    label: "Traffic Signal / Waterlogging",
+    label: "Traffic Signal / Congestion",
     icon: "🚦",
     authority: AUTHORITIES.btp,
     placeholder: "e.g., Signal malfunctioning at Sony World Junction...",
   },
-];
-
-export const BANGALORE_LOCALITIES = [
-  "Indiranagar",
-  "Koramangala",
-  "Whitefield",
-  "Jayanagar",
-  "HSR Layout",
-  "Malleshwaram",
-  "Electronic City",
-  "BTM Layout",
-  "Marathahalli",
-  "Hebbal",
-  "Yelahanka",
-  "Banashankari",
+  {
+    id: "waterlogging",
+    label: "Waterlogging / Flooding",
+    icon: "🌊",
+    authority: AUTHORITIES.bbmp,
+    placeholder: "e.g., Knee-deep water on 80ft Road after rain...",
+  },
 ];
 
 export interface LocalityPoint {
@@ -121,26 +113,133 @@ export interface LocalityPoint {
   longitude: number;
 }
 
-// Approximate neighbourhood centroids used for map defaults and nearest-ward
-// detection when a resident drops a pin or shares GPS coordinates.
+// Approximate neighbourhood centroids. These are only a fallback when reverse
+// geocoding is unavailable; the map address is preferred for ward detection.
 export const LOCALITY_POINTS: LocalityPoint[] = [
   { name: "Indiranagar", latitude: 12.9784, longitude: 77.6408 },
+  { name: "Domlur", latitude: 12.9609, longitude: 77.6387 },
   { name: "Koramangala", latitude: 12.9352, longitude: 77.6245 },
+  { name: "Ejipura", latitude: 12.943, longitude: 77.623 },
+  { name: "Vivek Nagar", latitude: 12.955, longitude: 77.615 },
+  { name: "Austin Town", latitude: 12.955, longitude: 77.61 },
   { name: "Whitefield", latitude: 12.9698, longitude: 77.75 },
-  { name: "Jayanagar", latitude: 12.9308, longitude: 77.5838 },
-  { name: "HSR Layout", latitude: 12.9121, longitude: 77.6446 },
-  { name: "Malleshwaram", latitude: 13.0031, longitude: 77.5643 },
-  { name: "Electronic City", latitude: 12.8452, longitude: 77.6602 },
-  { name: "BTM Layout", latitude: 12.9166, longitude: 77.6101 },
+  { name: "Brookefield", latitude: 12.965, longitude: 77.718 },
+  { name: "Kundalahalli", latitude: 12.97, longitude: 77.71 },
   { name: "Marathahalli", latitude: 12.9569, longitude: 77.7011 },
-  { name: "Hebbal", latitude: 13.0358, longitude: 77.597 },
-  { name: "Yelahanka", latitude: 13.1007, longitude: 77.5963 },
+  { name: "Bellandur", latitude: 12.926, longitude: 77.676 },
+  { name: "Kadubeesanahalli", latitude: 12.936, longitude: 77.69 },
+  { name: "HSR Layout", latitude: 12.9121, longitude: 77.6446 },
+  { name: "Bommanahalli", latitude: 12.9, longitude: 77.62 },
+  { name: "BTM Layout", latitude: 12.9166, longitude: 77.6101 },
+  { name: "Jayanagar", latitude: 12.9308, longitude: 77.5838 },
+  { name: "Basavanagudi", latitude: 12.942, longitude: 77.574 },
   { name: "Banashankari", latitude: 12.925, longitude: 77.5468 },
+  { name: "JP Nagar", latitude: 12.907, longitude: 77.585 },
+  { name: "Kumaraswamy Layout", latitude: 12.907, longitude: 77.555 },
+  { name: "Padmanabhanagar", latitude: 12.918, longitude: 77.555 },
+  { name: "Girinagar", latitude: 12.94, longitude: 77.54 },
+  { name: "Malleshwaram", latitude: 13.0031, longitude: 77.5643 },
+  { name: "Rajajinagar", latitude: 12.99, longitude: 77.55 },
+  { name: "Basaveshwaranagar", latitude: 12.99, longitude: 77.535 },
+  { name: "Vijayanagar", latitude: 12.97, longitude: 77.53 },
+  { name: "Yeshwanthpur", latitude: 13.02, longitude: 77.55 },
+  { name: "Hebbal", latitude: 13.0358, longitude: 77.597 },
+  { name: "Sahakar Nagar", latitude: 13.06, longitude: 77.59 },
+  { name: "Yelahanka", latitude: 13.1007, longitude: 77.5963 },
+  { name: "Jakkur", latitude: 13.07, longitude: 77.61 },
+  { name: "Hennur", latitude: 13.03, longitude: 77.64 },
+  { name: "Kalyan Nagar", latitude: 13.02, longitude: 77.64 },
+  { name: "Banaswadi", latitude: 13.01, longitude: 77.65 },
+  { name: "Ramamurthy Nagar", latitude: 13.01, longitude: 77.68 },
+  { name: "KR Puram", latitude: 13.0, longitude: 77.7 },
+  { name: "Mahadevapura", latitude: 12.99, longitude: 77.7 },
+  { name: "Electronic City", latitude: 12.8452, longitude: 77.6602 },
+  { name: "Bommasandra", latitude: 12.82, longitude: 77.69 },
+  { name: "Jigani", latitude: 12.78, longitude: 77.64 },
+  { name: "Kengeri", latitude: 12.91, longitude: 77.48 },
+  { name: "RR Nagar", latitude: 12.925, longitude: 77.51 },
+  { name: "Nagarbhavi", latitude: 12.96, longitude: 77.51 },
+  { name: "Peenya", latitude: 13.03, longitude: 77.52 },
 ];
 
+export const BANGALORE_LOCALITIES = LOCALITY_POINTS.map((point) => point.name);
+
+const LOCALITY_ALIASES: Record<string, string> = {
+  bellanduru: "Bellandur",
+  bellandur: "Bellandur",
+  "hsr": "HSR Layout",
+  "hsr layout": "HSR Layout",
+  "hsr sector 1": "HSR Layout",
+  "hsr sector 2": "HSR Layout",
+  "hsr sector 3": "HSR Layout",
+  "hsr sector 4": "HSR Layout",
+  "hsr sector 5": "HSR Layout",
+  kormangala: "Koramangala",
+  koramangla: "Koramangala",
+  "jp nagar": "JP Nagar",
+  "j p nagar": "JP Nagar",
+  "btm layout": "BTM Layout",
+  "btm 1st stage": "BTM Layout",
+  "btm 2nd stage": "BTM Layout",
+  "electronic city phase 1": "Electronic City",
+  "electronic city phase 2": "Electronic City",
+  "e city": "Electronic City",
+  whitefield: "Whitefield",
+  mahadevapura: "Mahadevapura",
+  "rr nagar": "RR Nagar",
+  "rajarajeshwari nagar": "RR Nagar",
+};
+
+const ACRONYMS = new Set(["hsr", "btm", "jp", "kr", "rr", "cv"]);
+
+function titleCaseLocality(value: string): string {
+  return value
+    .split(" ")
+    .filter(Boolean)
+    .map((word) =>
+      ACRONYMS.has(word.toLowerCase())
+        ? word.toUpperCase()
+        : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+    )
+    .join(" ");
+}
+
+function normalizeLocalityKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function canonicalLocality(value: string): string | null {
+  const clean = value.replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  if (/bengaluru|bangalore|corporation|karnataka|india/i.test(clean)) {
+    return null;
+  }
+  const key = normalizeLocalityKey(clean);
+  return LOCALITY_ALIASES[key] ?? titleCaseLocality(key);
+}
+
+/** Prefer the OSM suburb/neighbourhood name over a nearest-centroid guess. */
+export function detectLocality(parts: {
+  suburb?: string | null;
+  neighbourhood?: string | null;
+}): string | null {
+  for (const candidate of [parts.suburb, parts.neighbourhood]) {
+    if (!candidate) continue;
+    const detected = canonicalLocality(candidate);
+    if (detected) return detected;
+  }
+  return null;
+}
+
 export function localityPoint(name: string): LocalityPoint {
+  const key = normalizeLocalityKey(name);
   return (
-    LOCALITY_POINTS.find((point) => point.name === name) ?? LOCALITY_POINTS[0]
+    LOCALITY_POINTS.find((point) => normalizeLocalityKey(point.name) === key) ??
+    LOCALITY_POINTS[0]
   );
 }
 

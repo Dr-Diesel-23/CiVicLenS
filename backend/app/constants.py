@@ -94,10 +94,17 @@ CATEGORIES = [
     },
     {
         "id": "traffic",
-        "label": "Traffic Signal / Waterlogging",
+        "label": "Traffic Signal / Congestion",
         "icon": "🚦",
         "department_id": "btp",
         "placeholder": "e.g., Signal malfunctioning at Sony World Junction...",
+    },
+    {
+        "id": "waterlogging",
+        "label": "Waterlogging / Flooding",
+        "icon": "🌊",
+        "department_id": "bbmp",
+        "placeholder": "e.g., Knee-deep water on 80ft Road after rain...",
     },
 ]
 
@@ -113,6 +120,7 @@ SLA_HOURS = {
     "water": 24,
     "power": 24,
     "traffic": 12,
+    "waterlogging": 12,
     "garbage": 48,
     "potholes": 72,
     "streetlight": 72,

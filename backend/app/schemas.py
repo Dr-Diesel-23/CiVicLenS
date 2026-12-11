@@ -115,6 +115,7 @@ class ClassifyOut(BaseModel):
     title: str
     description: str
     tags: list[str] = []
+    evidence: list[str] = []
     engine: str
     notes: str | None = None
 

@@ -74,10 +74,31 @@ CATEGORY_KEYWORDS: dict[str, list[str]] = {
         "congestion",
         "zebra",
         "parking",
-        "drain",
-        "flood",
-        "waterlog",
         "junction",
+        "red light",
+        "gridlock",
+        "signal failure",
+    ],
+    "waterlogging": [
+        "waterlogging",
+        "waterlog",
+        "waterlogged",
+        "water logging",
+        "water-logging",
+        "flood",
+        "flooding",
+        "flooded",
+        "inundated",
+        "submerged",
+        "rainwater",
+        "stormwater",
+        "storm water",
+        "drain overflow",
+        "overflowing drain",
+        "sewage overflow",
+        "knee-deep",
+        "knee deep",
+        "water on the road",
     ],
 }
 
@@ -108,7 +129,8 @@ ISSUE_PHRASES = {
     "streetlight": "non-working streetlight issue",
     "water": "water supply or leakage issue",
     "power": "power supply issue",
-    "traffic": "traffic signal or waterlogging issue",
+    "traffic": "traffic signal or congestion issue",
+    "waterlogging": "waterlogging or flooding issue",
 }
 
 
@@ -128,16 +150,38 @@ class Classification:
     title: str
     description: str
     tags: list[str] = field(default_factory=list)
+    evidence: list[str] = field(default_factory=list)
     engine: str = "heuristic"
     notes: str | None = None
 
 
-def _score_categories(text: str) -> dict[str, int]:
+def _score_categories(text: str) -> dict[str, tuple[int, list[str]]]:
+    """Count whole-word keyword hits and return the matched evidence.
+
+    Whole-word matching avoids false positives such as ``tar`` inside
+    ``start``. The evidence list is surfaced in the UI so a suggestion is
+    never shown as a bare, unexplained percentage.
+    """
     haystack = text.lower()
-    return {
-        category_id: sum(haystack.count(keyword) for keyword in keywords)
-        for category_id, keywords in CATEGORY_KEYWORDS.items()
-    }
+    scores: dict[str, tuple[int, list[str]]] = {}
+    for category_id, keywords in CATEGORY_KEYWORDS.items():
+        total = 0
+        matched: list[str] = []
+        for keyword in keywords:
+            # A multi-word phrase is stronger evidence than a single common
+            # word (for example "water logging" versus "junction").
+            weight = 2 if " " in keyword else 1
+            if " " in keyword:
+                count = haystack.count(keyword)
+            else:
+                count = len(
+                    re.findall(rf"(?<![a-z]){re.escape(keyword)}(?![a-z])", haystack)
+                )
+            if count:
+                total += count * weight
+                matched.append(keyword)
+        scores[category_id] = (total, matched)
+    return scores
 
 
 def _severity(text: str) -> str:
@@ -198,34 +242,65 @@ def _heuristic(
     scores = _score_categories(text)
 
     by_id = {category.id: category for category in categories}
-    best_id = max(scores, key=lambda key: scores[key]) if scores else None
-    best_score = scores.get(best_id, 0) if best_id else 0
+    best_id = max(
+        scores,
+        key=lambda key: (
+            scores[key][0],
+            # Break ties toward the most specific keyword, so "waterlogging"
+            # beats a generic "road" or "junction" in a short description.
+            max((len(keyword) for keyword in scores[key][1]), default=0),
+            len(scores[key][1]),
+        ),
+    )
+    best_score, evidence = scores[best_id]
 
-    if best_id not in by_id or best_score == 0:
+    if best_id not in by_id:
         best_id = categories[0].id
-        best_score = 0
+    if best_score == 0:
+        # No textual evidence: keep a valid category, but make the lack of
+        # evidence explicit so the UI does not auto-apply the suggestion.
+        best_id = by_id.get("water", categories[0]).id
+        evidence = []
 
     category = by_id[best_id]
     severity = _severity(text)
-    confidence = min(0.62 + 0.06 * best_score, 0.88) if best_score else 0.45
+    if best_score == 0:
+        confidence = 0.2
+    else:
+        # Keyword matching is useful evidence, but it is not a vision model.
+        # Keep confidence in a deliberately modest 40-62% band.
+        confidence = min(
+            0.4 + 0.04 * best_score + 0.03 * len(evidence),
+            0.62,
+        )
+    confidence = round(confidence, 2)
 
-    tags = [tag for tag in CATEGORY_KEYWORDS.get(best_id, []) if tag in text.lower()][:5]
-    if not tags:
-        tags = [category.id]
+    tags = evidence[:5] or [category.id]
+
+    notes = None
+    if not settings.vlm_enabled:
+        if best_score:
+            notes = (
+                "Suggested from the description keywords shown here. "
+                "Set VLM_API_KEY for photo-based analysis."
+            )
+        else:
+            notes = (
+                "No matching keywords were found. Add a short description, "
+                "or choose a category manually. Photo-only analysis needs the "
+                "vision model."
+            )
 
     return Classification(
         category=category,
         severity=severity,
-        confidence=round(confidence, 2),
+        confidence=confidence,
         title=f"{category.label} in {locality.strip() or 'the neighbourhood'}",
         description=_build_description(category, locality, severity, _clean_hint(description)),
         tags=tags,
+        evidence=evidence[:5],
         engine="heuristic",
-        notes=(
-            "Keyword fallback used. Set VLM_API_KEY to enable vision-based classification."
-            if not settings.vlm_enabled
-            else None
-        ),
+        notes=notes,
     )
 
 
@@ -318,6 +393,7 @@ def _vlm(
         title=title,
         description=complaint,
         tags=tags,
+        evidence=tags[:5] or ["photo analysis"],
         engine=f"vlm:{settings.vlm_model}",
     )
 

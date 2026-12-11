@@ -14,7 +14,15 @@ def test_meta_contains_seeded_categories(client):
     assert response.status_code == 200
     payload = response.json()
     category_ids = {category["id"] for category in payload["categories"]}
-    assert {"potholes", "garbage", "water", "power", "streetlight", "traffic"} <= category_ids
+    assert {
+        "potholes",
+        "garbage",
+        "water",
+        "power",
+        "streetlight",
+        "traffic",
+        "waterlogging",
+    } <= category_ids
     assert payload["statuses"] == ["Submitted", "Acknowledged", "In Progress", "Resolved"]
 
 
@@ -131,6 +139,59 @@ def test_classify_uses_keywords_when_no_vlm(client):
     assert payload["department_short_name"] == "BBMP"
     assert payload["engine"] == "heuristic"
     assert "Jayanagar" in payload["description"]
+    # Keyword matches are evidence, but never a fake high AI confidence.
+    assert 0.4 <= payload["confidence"] <= 0.62
+    assert "pothole" in payload["evidence"]
+
+
+def test_classify_splits_waterlogging_from_traffic(client):
+    waterlogged = client.post(
+        "/api/classify",
+        data={
+            "description": (
+                "Knee-deep water on the road after rain, the stormwater drain "
+                "is overflowing near the junction."
+            ),
+            "locality": "Bellandur",
+        },
+    )
+    assert waterlogged.status_code == 200, waterlogged.text
+    assert waterlogged.json()["category_id"] == "waterlogging"
+    assert waterlogged.json()["department_short_name"] == "BBMP"
+
+    short = client.post(
+        "/api/classify",
+        data={
+            "description": "Waterlogging on 80ft Road near the junction.",
+            "locality": "Bellandur",
+        },
+    )
+    assert short.status_code == 200, short.text
+    assert short.json()["category_id"] == "waterlogging"
+    assert "waterlogging" in short.json()["evidence"]
+
+    signal = client.post(
+        "/api/classify",
+        data={
+            "description": "The traffic signal is dead at the junction and traffic is backing up.",
+            "locality": "Marathahalli",
+        },
+    )
+    assert signal.status_code == 200, signal.text
+    assert signal.json()["category_id"] == "traffic"
+    assert signal.json()["department_short_name"] == "BTP"
+
+
+def test_classify_without_evidence_is_low_confidence(client):
+    response = client.post(
+        "/api/classify",
+        data={"description": "Something is wrong near my house."},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["evidence"] == []
+    assert payload["confidence"] <= 0.25
+    assert "No matching keywords" in payload["notes"]
 
 
 def test_rejects_non_image_upload(client):

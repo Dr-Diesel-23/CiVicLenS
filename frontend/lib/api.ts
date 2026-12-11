@@ -142,6 +142,7 @@ export interface ClassifyResult {
   title: string;
   description: string;
   tags: string[];
+  evidence: string[];
   engine: string;
   notes: string | null;
 }

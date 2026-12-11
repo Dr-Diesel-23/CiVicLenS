@@ -243,6 +243,12 @@ restart the API. The classifier asks the model for strict JSON and validates it 
 use; any failure falls back to the keyword classifier. The UI shows which engine ran and
 the confidence score.
 
+Without a vision model, the API still suggests a category from whole-word keyword matches.
+The response includes the matched `evidence` and a deliberately modest confidence (40–62%),
+so the UI labels it **Keyword suggestion** rather than presenting it as AI output. When no
+keywords match, confidence drops to 20%, the evidence list is empty, and **Apply to form**
+stays disabled until the citizen adds a description or picks a category.
+
 ## Integrations
 
 Every integration is optional and degrades gracefully. The API marks which ones are live
@@ -254,8 +260,10 @@ controls that the server cannot serve.
 Works with no key. The browser calls `GET /api/geo/reverse?lat=&lng=`; FastAPI identifies
 itself with `NOMINATIM_USER_AGENT`, waits at least 1.1 seconds between outbound calls, and
 stores each result in the `geocode_cache` table keyed to ~11 m precision. The address is
-shown under the map pin and saved on the report. Set `NOMINATIM_ENABLED=false` to disable
-the feature and skip the UI panel.
+shown under the map pin, and its suburb/neighbourhood is used to select the locality
+automatically. If geocoding is unavailable, the UI falls back to the nearest known
+locality and says so. Set `NOMINATIM_ENABLED=false` to disable the feature and skip the UI
+panel.
 
 ### Telegram alerts
 

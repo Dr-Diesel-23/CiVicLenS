@@ -83,6 +83,7 @@ async def classify_issue(
         title=result.title,
         description=result.description,
         tags=result.tags,
+        evidence=result.evidence,
         engine=result.engine,
         notes=result.notes,
     )
