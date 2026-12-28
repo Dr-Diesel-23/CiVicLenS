@@ -323,13 +323,17 @@ def test_integration_meta_and_geocode_disabled(client):
     payload = client.get("/api/meta").json()
     assert payload["integrations"] == {
         "reverse_geocoding": False,
+        "ward_lookup": True,
         "telegram": False,
         "web_push": False,
         "x_posting": False,
+        "email_dispatch": False,
     }
 
     health = client.get("/api/health").json()
     assert health["integrations"]["reverse_geocoding"] is False
+    assert health["integrations"]["ward_lookup"] is True
+    assert health["integrations"]["email_dispatch"] is False
 
     response = client.get("/api/geo/reverse?lat=12.9352&lng=77.6245")
     assert response.status_code == 503
@@ -624,3 +628,338 @@ def test_otp_rejects_expired_code(client):
         },
     )
     assert verify.status_code == 401
+
+
+def test_ward_lookup_resolves_pin_to_bbmp_ward(client):
+    response = client.get("/api/geo/ward?lat=12.9352&lng=77.6245")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["ward_no"] == 151
+    assert payload["ward_name"] == "Koramangala"
+    assert payload["zone"] == "Central"
+    assert payload["suggested_locality"] == "Koramangala"
+    assert payload["suggested_locality_distance_meters"] == 0.0
+
+    indiranagar = client.get("/api/geo/ward?lat=12.9784&lng=77.6408").json()
+    assert indiranagar["ward_no"] == 80
+    assert indiranagar["ward_name"] == "Hoysala Nagar"
+    assert indiranagar["suggested_locality"] == "Indiranagar"
+
+    outside = client.get("/api/geo/ward?lat=13.5&lng=78.5")
+    assert outside.status_code == 404
+
+
+def test_report_accepts_and_validates_bbmp_ward(client):
+    created = client.post(
+        "/api/reports",
+        data={
+            "category_id": "potholes",
+            "locality": "Koramangala",
+            "description": "Broken road surface near the ward office.",
+            "ward_no": "151",
+            "ward_name": "Anything the client sends",
+        },
+    )
+    assert created.status_code == 201, created.text
+    report = created.json()["report"]
+    assert report["ward_no"] == 151
+    assert report["ward_name"] == "Koramangala"
+
+    by_name = client.post(
+        "/api/reports",
+        data={
+            "category_id": "garbage",
+            "locality": "HSR Layout",
+            "description": "Garbage pile beside the park gate.",
+            "ward_name": "HSR Layout",
+        },
+    )
+    assert by_name.status_code == 201, by_name.text
+    assert by_name.json()["report"]["ward_no"] == 174
+    assert by_name.json()["report"]["ward_name"] == "HSR Layout"
+
+    bad = client.post(
+        "/api/reports",
+        data={
+            "category_id": "garbage",
+            "locality": "Koramangala",
+            "description": "Garbage pile with a bogus ward number.",
+            "ward_no": "9999",
+        },
+    )
+    assert bad.status_code == 400
+    assert "Unknown BBMP ward" in bad.json()["detail"]
+
+
+def test_email_dispatch_dormant_without_smtp(client):
+    created = client.post(
+        "/api/reports",
+        data={
+            "category_id": "potholes",
+            "locality": "Koramangala",
+            "description": "Pothole near the ward office gate.",
+        },
+    )
+    report = created.json()["report"]
+    assert report["email_sent"] is False
+
+    response = client.post(f"/api/reports/{report['id']}/dispatch-email")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["sent"] is False
+    assert payload["reason"] == "email_not_configured"
+
+    fetched = client.get(f"/api/reports/{report['id']}").json()
+    assert fetched["email_sent"] is False
+
+
+def test_email_dispatch_sends_once_when_configured(client, monkeypatch):
+    import smtplib
+
+    from app.services import email_dispatch
+
+    created = client.post(
+        "/api/reports",
+        data={
+            "category_id": "garbage",
+            "locality": "Indiranagar",
+            "description": "Garbage pile not cleared for four days.",
+            "ward_no": "80",
+        },
+    )
+    report = created.json()["report"]
+
+    monkeypatch.setattr(settings, "smtp_host", "smtp.test.local")
+    monkeypatch.setattr(settings, "smtp_port", 587)
+    monkeypatch.setattr(settings, "smtp_username", "civiclens@test.local")
+    monkeypatch.setattr(settings, "smtp_password", "secret")
+    monkeypatch.setattr(settings, "smtp_from", "civiclens@test.local")
+
+    sent_messages = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            self.host = host
+            self.port = port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def starttls(self):
+            return None
+
+        def login(self, username, password):
+            return None
+
+        def send_message(self, msg):
+            sent_messages.append(msg)
+            return {}
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    assert email_dispatch.send_complaint_email  # module imported cleanly
+
+    response = client.post(f"/api/reports/{report['id']}/dispatch-email")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["sent"] is True
+    assert payload["reason"] == "sent"
+    assert len(sent_messages) == 1
+    assert sent_messages[0]["Subject"].startswith(
+        f"CivicLens Complaint {report['tracking_number']}"
+    )
+    assert sent_messages[0]["To"] == "grievance@bbmp.gov.in"
+
+    fetched = client.get(f"/api/reports/{report['id']}").json()
+    assert fetched["email_sent"] is True
+
+    again = client.post(f"/api/reports/{report['id']}/dispatch-email")
+    assert again.status_code == 200
+    assert again.json()["sent"] is False
+    assert again.json()["reason"] == "already_sent"
+    assert len(sent_messages) == 1
+
+
+def _tiny_png_bytes() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (32, 32), (220, 40, 40)).save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def test_admin_role_is_separate_and_protected(client):
+    wrong = _login(client, "9876500301", "Root", admin_code="NOPE")
+    assert wrong.status_code == 401
+
+    citizen = _login(client, "9876500302", "Asha Rao")
+    assert citizen.status_code == 200
+    citizen_headers = {
+        "Authorization": f"Bearer {citizen.json()['access_token']}"
+    }
+    assert client.get("/api/admin/stats", headers=citizen_headers).status_code == 403
+    assert client.get("/api/admin/reports", headers=citizen_headers).status_code == 403
+
+    authority = _login(
+        client,
+        "9876500303",
+        "Inspector",
+        authority_code="CIVIC-AUTH",
+        department_id="bbmp",
+    )
+    assert authority.status_code == 200
+    authority_headers = {
+        "Authorization": f"Bearer {authority.json()['access_token']}"
+    }
+    assert client.get("/api/admin/stats", headers=authority_headers).status_code == 403
+
+    admin = _login(client, "9876500304", "CivicLens Admin", admin_code="CIVIC-ADMIN")
+    assert admin.status_code == 200, admin.text
+    assert admin.json()["user"]["role"] == "admin"
+    assert admin.json()["user"]["department"] is None
+
+
+def test_admin_deletes_reports_and_photos(client):
+    citizen = _login(client, "9876500311", "Asha Rao")
+    citizen_headers = {
+        "Authorization": f"Bearer {citizen.json()['access_token']}"
+    }
+    with_image = client.post(
+        "/api/reports",
+        data={
+            "category_id": "potholes",
+            "locality": "Koramangala",
+            "description": "Large pothole with an attached photo for admin test.",
+            "ward_no": "151",
+            "reporter_name": "Asha Rao",
+        },
+        files={"image": ("pothole.png", _tiny_png_bytes(), "image/png")},
+        headers=citizen_headers,
+    )
+    assert with_image.status_code == 201, with_image.text
+    report = with_image.json()["report"]
+    assert report["image_url"]
+    image_path = settings.media_dir / "reports" / report["image_url"].rsplit("/", 1)[-1]
+    assert image_path.is_file()
+
+    admin = _login(client, "9876500312", "CivicLens Admin", admin_code="CIVIC-ADMIN")
+    assert admin.status_code == 200, admin.text
+    admin_headers = {"Authorization": f"Bearer {admin.json()['access_token']}"}
+
+    # The public feed masks the reporter name; admins see the full name.
+    public = client.get(f"/api/reports/{report['id']}").json()
+    assert public["reporter_name"] == "Asha R."
+    listed = client.get("/api/admin/reports?q=Koramangala", headers=admin_headers)
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == report["id"])
+    assert match["reporter_name"] == "Asha Rao"
+
+    deleted = client.delete(
+        f"/api/admin/reports/{report['id']}", headers=admin_headers
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["image_removed"] is True
+    assert client.get(f"/api/reports/{report['id']}").status_code == 404
+    assert not image_path.exists()
+    assert (
+        client.delete(
+            f"/api/admin/reports/{report['id']}", headers=admin_headers
+        ).status_code
+        == 404
+    )
+
+
+def test_admin_bulk_delete_and_user_management(client):
+    for index in range(3):
+        created = client.post(
+            "/api/reports",
+            data={
+                "category_id": "garbage",
+                "locality": "Indiranagar",
+                "description": f"Bulk admin cleanup test report number {index}.",
+            },
+        )
+        assert created.status_code == 201
+
+    owner = _login(client, "9876500321", "Ravi Kumar")
+    owner_headers = {"Authorization": f"Bearer {owner.json()['access_token']}"}
+    owned = client.post(
+        "/api/reports",
+        data={
+            "category_id": "streetlight",
+            "locality": "Jayanagar",
+            "description": "Street light is dark since last week.",
+        },
+        headers=owner_headers,
+    )
+    assert owned.status_code == 201
+
+    admin = _login(client, "9876500322", "CivicLens Admin", admin_code="CIVIC-ADMIN")
+    admin_headers = {"Authorization": f"Bearer {admin.json()['access_token']}"}
+
+    stats = client.get("/api/admin/stats", headers=admin_headers)
+    assert stats.status_code == 200
+    assert stats.json()["reports"] >= 4
+    assert stats.json()["users_by_role"]["admin"] >= 1
+
+    # Mass delete refuses to run without explicit confirmation.
+    unconfirmed = client.post(
+        "/api/admin/reports/bulk-delete",
+        json={"scope": "all", "confirm": False},
+        headers=admin_headers,
+    )
+    assert unconfirmed.status_code == 400
+
+    all_items = client.get(
+        "/api/admin/reports?limit=500", headers=admin_headers
+    ).json()["items"]
+    targets = [
+        item["id"] for item in all_items if item["id"] != owned.json()["report"]["id"]
+    ][:2]
+    selected = client.post(
+        "/api/admin/reports/bulk-delete",
+        json={"scope": "selected", "ids": targets},
+        headers=admin_headers,
+    )
+    assert selected.status_code == 200
+    assert selected.json()["deleted"] == 2
+
+    owned_id = owned.json()["report"]["id"]
+
+    users = client.get("/api/admin/users?q=Ravi", headers=admin_headers)
+    assert users.status_code == 200, users.text
+    ravi = next(item for item in users.json()["items"] if item["name"] == "Ravi Kumar")
+    assert ravi["report_count"] == 1
+
+    # Admins cannot delete themselves, but can remove citizen accounts.
+    self_delete = client.delete(
+        f"/api/admin/users/{admin.json()['user']['id']}", headers=admin_headers
+    )
+    assert self_delete.status_code == 400
+    removed = client.delete(f"/api/admin/users/{ravi['id']}", headers=admin_headers)
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["reports_unlinked"] == 1
+    remaining_ids = {
+        item["id"]
+        for item in client.get("/api/admin/users", headers=admin_headers).json()["items"]
+    }
+    assert ravi["id"] not in remaining_ids
+    # The report survives, unlinked from the deleted account.
+    surviving = client.get(f"/api/reports/{owned_id}", headers=admin_headers)
+    assert surviving.status_code == 200
+    assert surviving.json()["user_id"] is None
+
+    wiped = client.post(
+        "/api/admin/reports/bulk-delete",
+        json={"scope": "all", "confirm": True},
+        headers=admin_headers,
+    )
+    assert wiped.status_code == 200
+    assert wiped.json()["deleted"] >= 2
+    assert (
+        client.get("/api/admin/reports", headers=admin_headers).json()["total"] == 0
+    )

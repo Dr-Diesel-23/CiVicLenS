@@ -39,6 +39,8 @@ class ReportOut(BaseModel):
     category: CategoryOut
     department: DepartmentOut
     locality: str
+    ward_no: int | None = None
+    ward_name: str | None = None
     address: str | None = None
     description: str
     reporter_name: str
@@ -52,6 +54,7 @@ class ReportOut(BaseModel):
     authority_remark: str
     tagged_on_social: bool
     submitted_to_portal: bool
+    email_sent: bool
     x_post_id: str | None = None
     x_posted_at: datetime | None = None
     created_at: datetime
@@ -122,9 +125,11 @@ class ClassifyOut(BaseModel):
 
 class IntegrationsOut(BaseModel):
     reverse_geocoding: bool = True
+    ward_lookup: bool = False
     telegram: bool = False
     web_push: bool = False
     x_posting: bool = False
+    email_dispatch: bool = False
 
 
 class MetaOut(BaseModel):
@@ -145,6 +150,15 @@ class GeocodeOut(BaseModel):
     latitude: float
     longitude: float
     cached: bool = False
+
+
+class WardOut(BaseModel):
+    ward_no: int
+    ward_name: str
+    zone: str | None = None
+    assembly_constituency: str | None = None
+    suggested_locality: str | None = None
+    suggested_locality_distance_meters: float | None = None
 
 
 class TelegramStatusOut(BaseModel):
@@ -193,6 +207,7 @@ class LoginRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     phone: str = Field(min_length=8, max_length=20)
     authority_code: str | None = Field(default=None, max_length=64)
+    admin_code: str | None = Field(default=None, max_length=64)
     department_id: str | None = Field(default=None, max_length=32)
 
 
@@ -200,6 +215,7 @@ class OtpRequestIn(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     phone: str = Field(min_length=8, max_length=20)
     authority_code: str | None = Field(default=None, max_length=64)
+    admin_code: str | None = Field(default=None, max_length=64)
     department_id: str | None = Field(default=None, max_length=32)
 
 

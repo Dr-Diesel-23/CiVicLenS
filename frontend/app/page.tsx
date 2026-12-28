@@ -28,22 +28,26 @@ import {
   classifyIssue,
   ClassifyResult,
   createReport,
+  dispatchEmail,
   fetchMe,
   fetchMeta,
   fetchReports,
   logout,
-  postReportToX,
   reverseGeocode,
+  reverseWard,
   updateReportActions,
   updateReportStatus,
+  WardResult,
 } from "@/lib/api";
 import { clearSession, getStoredUser, saveSession } from "@/lib/session";
 import { identifyUser, resetAnalytics, track } from "@/lib/analytics";
+import { LanguageSwitcher, useLanguage } from "@/lib/i18n";
 import AuthDialog from "@/components/AuthDialog";
 import AlertsPanel from "@/components/AlertsPanel";
 import MapPicker, { MapCoordinates } from "@/components/MapPicker";
 import ReportCard from "@/components/ReportCard";
 import AuthorityConsole from "@/components/AuthorityConsole";
+import AdminConsole from "@/components/AdminConsole";
 
 const SEVERITY_BADGE: Record<ClassifyResult["severity"], string> = {
   low: "bg-slate-100 text-slate-600",
@@ -67,16 +71,18 @@ const FALLBACK_DEPARTMENTS: ApiDepartment[] = Object.values(AUTHORITIES).map(
 
 type ConnectionMode = "connecting" | "live" | "offline";
 
-type Tab = "report" | "track" | "mine" | "authority";
+type Tab = "report" | "track" | "mine" | "authority" | "admin";
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "report", label: "Report an issue", icon: "📝" },
-  { id: "track", label: "Track", icon: "🔎" },
-  { id: "mine", label: "My reports", icon: "👤" },
-  { id: "authority", label: "Authority console", icon: "🏛️" },
+const TABS: { id: Tab; labelKey: string; icon: string }[] = [
+  { id: "report", labelKey: "nav.report", icon: "📝" },
+  { id: "track", labelKey: "nav.track", icon: "🔎" },
+  { id: "mine", labelKey: "nav.mine", icon: "👤" },
+  { id: "authority", labelKey: "nav.authority", icon: "🏛️" },
+  { id: "admin", labelKey: "nav.admin", icon: "🛡️" },
 ];
 
 export default function Home() {
+  const { t } = useLanguage();
   const [grievances, setGrievances] = useState<Grievance[]>([]);
   const [mode, setMode] = useState<ConnectionMode>("connecting");
   const [tab, setTab] = useState<Tab>("report");
@@ -87,9 +93,11 @@ export default function Home() {
     useState<ApiDepartment[]>(FALLBACK_DEPARTMENTS);
   const [integrations, setIntegrations] = useState<ApiIntegrations>({
     reverse_geocoding: true,
+    ward_lookup: true,
     telegram: false,
     web_push: false,
     x_posting: false,
+    email_dispatch: false,
   });
 
   const [selectedCategoryId, setSelectedCategoryId] = useState(
@@ -97,11 +105,14 @@ export default function Home() {
   );
   const [locality, setLocality] = useState(BANGALORE_LOCALITIES[0]);
   const [detectedLocality, setDetectedLocality] = useState<string | null>(null);
+  const [ward, setWard] = useState<WardResult | null>(null);
   const localityTouchedRef = useRef(false);
+  const wardLocalityRef = useRef<string | null>(null);
   const [description, setDescription] = useState("");
   const [reporterName, setReporterName] = useState("");
   const [justSubmitted, setJustSubmitted] = useState<Grievance | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [emailingId, setEmailingId] = useState<string | null>(null);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -117,7 +128,6 @@ export default function Home() {
   const [address, setAddress] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
-  const [postingX, setPostingX] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
@@ -241,58 +251,101 @@ export default function Home() {
   useEffect(() => {
     if (!coordinates) {
       setTimeout(() => setAddress(""), 0);
+      wardLocalityRef.current = null;
       return;
     }
 
     const { latitude, longitude } = coordinates;
+    let cancelled = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
 
     const fallBackToNearest = () => {
-      if (localityTouchedRef.current) return;
+      if (cancelled || localityTouchedRef.current) return;
       const nearest = nearestLocality(latitude, longitude);
       if (isWithinBengaluru(latitude, longitude)) {
         setLocality(nearest.name);
         setLocationHint(
-          `Pin set. Nearest covered locality: ${nearest.name} (${(
-            nearest.distanceMeters / 1000
-          ).toFixed(1)} km). You can change it above.`
+          t("hint.nearest", {
+            locality: nearest.name,
+            km: (nearest.distanceMeters / 1000).toFixed(1),
+          })
         );
       }
     };
 
-    if (mode === "offline" || !integrations.reverse_geocoding) {
-      const fallbackTimer = setTimeout(fallBackToNearest, 0);
-      return () => clearTimeout(fallbackTimer);
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      reverseGeocode(latitude, longitude)
+    // 1. BBMP ward polygons: local lookup on the API, no external calls.
+    if (mode !== "offline" && (integrations.ward_lookup ?? true)) {
+      reverseWard(latitude, longitude)
         .then((result) => {
           if (cancelled) return;
-          setAddress(result.display_name?.trim() || "");
-          const detected = detectLocality(result);
-          if (detected) {
-            setDetectedLocality(detected);
-            if (!localityTouchedRef.current) {
-              setLocality(detected);
-              setLocationHint(
-                `Pin set. Detected ${detected} from the map address — change it above if the ward is wrong.`
-              );
-            }
-          } else {
-            fallBackToNearest();
-          }
+          setWard(result);
+          wardLocalityRef.current = result.suggested_locality;
+          if (localityTouchedRef.current || !result.suggested_locality) return;
+          setDetectedLocality(result.suggested_locality);
+          setLocality(result.suggested_locality);
+          setLocationHint(
+            t("hint.wardResolved", {
+              wardNo: result.ward_no,
+              ward: result.ward_name,
+              zone: result.zone
+                ? t("hint.zoneSuffix", { zone: result.zone })
+                : "",
+              locality: result.suggested_locality,
+            })
+          );
         })
         .catch(() => {
-          if (!cancelled) fallBackToNearest();
+          if (cancelled) return;
+          setWard(null);
+          wardLocalityRef.current = null;
         });
-    }, 400);
+    }
+
+    // 2. Street address from Nominatim (optional). The OSM suburb is only
+    // used when the pin is not inside a covered BBMP ward polygon.
+    if (mode === "offline" || !integrations.reverse_geocoding) {
+      timers.push(setTimeout(fallBackToNearest, 0));
+    } else {
+      timers.push(
+        setTimeout(() => {
+          reverseGeocode(latitude, longitude)
+            .then((result) => {
+              if (cancelled) return;
+              setAddress(result.display_name?.trim() || "");
+              const detected = detectLocality(result);
+              if (localityTouchedRef.current || wardLocalityRef.current) return;
+              if (detected) {
+                setDetectedLocality(detected);
+                setLocality(detected);
+                setLocationHint(t("hint.detected", { locality: detected }));
+              } else {
+                fallBackToNearest();
+              }
+            })
+            .catch(() => {
+              if (!cancelled) fallBackToNearest();
+            });
+        }, 400)
+      );
+    }
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      timers.forEach(clearTimeout);
     };
-  }, [coordinates, mode, integrations.reverse_geocoding]);
+  }, [
+    coordinates,
+    mode,
+    integrations.reverse_geocoding,
+    integrations.ward_lookup,
+    t,
+  ]);
+
+  function categoryText(categoryId: string, field: "label" | "ph"): string {
+    const key = `cat.${categoryId}.${field}`;
+    const translated = t(key);
+    return translated === key ? "" : translated;
+  }
 
   const selectedCategory = useMemo(
     () =>
@@ -368,6 +421,8 @@ export default function Home() {
     setAiError(null);
     setCoordinates(null);
     setAddress(null);
+    setWard(null);
+    wardLocalityRef.current = null;
     setLocationHint(null);
     setLocationError(null);
     setShowMap(false);
@@ -384,7 +439,7 @@ export default function Home() {
 
   async function analyze(file: File | null) {
     if (!file && !description.trim()) {
-      setAiError("Add a photo or a short description first.");
+      setAiError(t("err.needPhotoOrText"));
       return;
     }
 
@@ -411,8 +466,8 @@ export default function Home() {
     } catch (error) {
       setAiError(
         error instanceof Error
-          ? `AI analysis failed: ${error.message}`
-          : "AI analysis failed."
+          ? t("err.aiFailed", { message: error.message })
+          : t("err.aiFailedPlain")
       );
     } finally {
       setAiLoading(false);
@@ -424,11 +479,11 @@ export default function Home() {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      setAiError("Please choose a JPEG, PNG, or WebP image.");
+      setAiError(t("err.imageType"));
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setAiError("Image is larger than 8 MB. Try a smaller photo.");
+      setAiError(t("err.imageSize"));
       return;
     }
 
@@ -455,39 +510,27 @@ export default function Home() {
   function adoptCoordinates(next: MapCoordinates, accuracyMeters?: number) {
     setCoordinates(next);
     setAddress(null);
+    setWard(null);
+    wardLocalityRef.current = null;
     setLocationError(null);
     localityTouchedRef.current = false;
 
-    const nearest = nearestLocality(next.latitude, next.longitude);
-    const km = nearest.distanceMeters / 1000;
     const accuracy =
       accuracyMeters != null ? ` (±${Math.round(accuracyMeters)} m)` : "";
 
-    if (isWithinBengaluru(next.latitude, next.longitude)) {
-      if (mode === "offline" || !integrations.reverse_geocoding) {
-        setLocality(nearest.name);
-        setLocationHint(
-          `Pin set${accuracy}. Nearest covered locality: ${nearest.name} (${km.toFixed(
-            1
-          )} km). You can change it above.`
-        );
-      } else {
-        setLocationHint(
-          `Pin set${accuracy}. Reading the area from the map address…`
-        );
-      }
-    } else {
-      setLocationHint(
-        `Pin set${accuracy}, but this looks outside Bengaluru. Pick the closest ward manually.`
-      );
+    if (!isWithinBengaluru(next.latitude, next.longitude)) {
+      setLocationHint(t("hint.outside", { accuracy }));
+    } else if (
+      mode === "live" &&
+      (integrations.reverse_geocoding || (integrations.ward_lookup ?? true))
+    ) {
+      setLocationHint(t("hint.lookingUp", { accuracy }));
     }
   }
 
   function useMyLocation() {
     if (!navigator.geolocation) {
-      setLocationError(
-        "This browser does not support geolocation. Drop a pin on the map instead."
-      );
+      setLocationError(t("err.noGeo"));
       setShowMap(true);
       return;
     }
@@ -511,14 +554,12 @@ export default function Home() {
       (error) => {
         const message =
           error.code === error.PERMISSION_DENIED
-            ? "Location permission was blocked. Allow it in your browser settings, or drop a pin on the map."
+            ? t("err.permission")
             : error.code === error.POSITION_UNAVAILABLE
-              ? "Your device could not determine a location. Drop a pin on the map instead."
-              : "The location request timed out. Try again, or drop a pin on the map.";
+              ? t("err.unavailable")
+              : t("err.timeout");
         setLocationError(message);
-        setLocationHint(
-          "The map is open below — tap the exact spot to attach coordinates."
-        );
+        setLocationHint(t("hint.tapMap"));
         setShowMap(true);
         setLocating(false);
       },
@@ -536,6 +577,8 @@ export default function Home() {
       categoryLabel: selectedCategory.label,
       authority: selectedCategory.authority,
       locality,
+      wardNo: ward?.ward_no ?? null,
+      wardName: ward?.ward_name ?? null,
       address: coordinates && address ? address : null,
       description: description.trim(),
       reporterName:
@@ -543,10 +586,10 @@ export default function Home() {
       status: "Submitted",
       createdAt: now,
       updatedAt: now,
-      authorityRemark:
-        "Grievance saved on this device. The API was unreachable, so it has not been sent to the server yet.",
+      authorityRemark: t("remark.localOffline"),
       taggedOnSocial: false,
       submittedToPortal: false,
+      emailSent: false,
       aiConfidence: aiResult?.confidence,
       aiSummary: aiResult?.title,
       latitude: coordinates?.latitude ?? null,
@@ -572,6 +615,10 @@ export default function Home() {
         if (coordinates) {
           form.append("latitude", String(coordinates.latitude));
           form.append("longitude", String(coordinates.longitude));
+        }
+        if (ward) {
+          form.append("ward_no", String(ward.ward_no));
+          form.append("ward_name", ward.ward_name);
         }
         if (aiResult) {
           form.append("ai_category", aiResult.category_id);
@@ -605,7 +652,9 @@ export default function Home() {
 
         if (result.possible_duplicate) {
           setNotice(
-            `Heads up: this looks similar to ${result.possible_duplicate.tracking_number} already reported nearby. Authorities may merge them.`
+            t("notice.duplicate", {
+              tracking: result.possible_duplicate.tracking_number,
+            })
           );
         }
 
@@ -615,8 +664,8 @@ export default function Home() {
         setMode("offline");
         setNotice(
           error instanceof Error && error.message
-            ? `API unavailable (${error.message}). Report saved locally in this browser.`
-            : "API unavailable. Report saved locally in this browser."
+            ? t("notice.offlineSaved", { message: error.message })
+            : t("notice.offlineSavedPlain")
         );
       }
     }
@@ -631,38 +680,6 @@ export default function Home() {
     });
     resetComposer();
     setSubmitting(false);
-  }
-
-  async function postToX(grievance: Grievance) {
-    if (!user) {
-      setAuthOpen(true);
-      return;
-    }
-    setPostingX(grievance.id);
-    setNotice(null);
-    try {
-      const result = await postReportToX(grievance.id);
-      replaceEverywhere({
-        ...grievance,
-        taggedOnSocial: true,
-        xPostUrl: result.url,
-      });
-      track("x_posted", {
-        tracking: grievance.trackingNumber,
-        category: grievance.categoryId,
-      });
-      setNotice(
-        result.url
-          ? "Posted to X. Open the post from the grievance card."
-          : "Posted to X."
-      );
-    } catch (error) {
-      setNotice(
-        error instanceof Error ? error.message : "Could not post this report to X."
-      );
-    } finally {
-      setPostingX(null);
-    }
   }
 
   async function handleAuthorityUpdate(
@@ -699,6 +716,40 @@ export default function Home() {
     if (existing) replaceEverywhere({ ...existing, [field]: true });
   }
 
+  async function dispatchEmailFor(g: Grievance) {
+    if (mode !== "live") {
+      setNotice(t("notice.emailOffline"));
+      return;
+    }
+    if (g.emailSent) {
+      setNotice(t("notice.emailAlready"));
+      return;
+    }
+    setEmailingId(g.id);
+    try {
+      const result = await dispatchEmail(g.id);
+      if (result.sent) {
+        replaceEverywhere({ ...g, emailSent: true });
+        setNotice(t("notice.emailSent", { authority: g.authority.shortName }));
+      } else if (result.reason === "already_sent") {
+        replaceEverywhere({ ...g, emailSent: true });
+        setNotice(t("notice.emailAlready"));
+      } else if (result.reason === "email_not_configured") {
+        setNotice(t("notice.emailNotConfigured"));
+      } else {
+        setNotice(t("notice.emailFailed", { detail: result.detail }));
+      }
+    } catch (error) {
+      setNotice(
+        t("notice.emailFailed", {
+          detail: error instanceof Error ? error.message : "network error",
+        })
+      );
+    } finally {
+      setEmailingId(null);
+    }
+  }
+
   function handleAuthenticated(auth: AuthResponse) {
     saveSession(auth.access_token, auth.user);
     setUser(auth.user);
@@ -721,12 +772,19 @@ export default function Home() {
     );
     if (!reporterName.trim()) setReporterName(auth.user.name);
     setNotice(
-      auth.user.role === "authority"
-        ? `Signed in as ${auth.user.name} · ${auth.user.department?.short_name ?? "Authority"}.`
-        : `Signed in as ${auth.user.name}. Your reports will appear under My reports.`
+      auth.user.role === "admin"
+        ? t("notice.signedInAdmin", { name: auth.user.name })
+        : auth.user.role === "authority"
+          ? t("notice.signedInAuthority", {
+              name: auth.user.name,
+              department: auth.user.department?.short_name ?? "Authority",
+            })
+          : t("notice.signedInCitizen", { name: auth.user.name })
     );
     refreshAll();
-    if (auth.user.role === "authority") {
+    if (auth.user.role === "admin") {
+      setTab("admin");
+    } else if (auth.user.role === "authority") {
       setAuthorityLoading(true);
       setTab("authority");
     } else {
@@ -745,7 +803,7 @@ export default function Home() {
     setMyLoading(false);
     setAuthorityLoading(false);
     setTab("report");
-    setNotice("Signed out. Reports can still be tracked anonymously.");
+    setNotice(t("notice.signedOut"));
   }
 
   function copyTracking(trackingNumber: string) {
@@ -762,7 +820,9 @@ export default function Home() {
         : "border-slate-200 bg-slate-50 text-slate-600";
 
   const visibleTabs = TABS.filter(
-    (item) => item.id !== "authority" || user?.role === "authority"
+    (item) =>
+      (item.id !== "authority" || user?.role === "authority") &&
+      (item.id !== "admin" || user?.role === "admin")
   );
 
   const openMine = user
@@ -795,28 +855,28 @@ export default function Home() {
                 </span>
               </h1>
               <p className="hidden text-xs text-slate-500 sm:block">
-                Report civic issues • Tag BBMP, BESCOM, BWSSB & BTP • Track
-                resolution
+                {t("app.tagline")}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+            <LanguageSwitcher />
             <span
               className={`rounded-lg border px-3 py-1.5 ${modeBadge}`}
               title={
                 mode === "live"
-                  ? "Connected to the FastAPI backend"
+                  ? t("mode.live.title")
                   : mode === "offline"
-                    ? "Backend unreachable — using localStorage"
-                    : "Checking backend connection"
+                    ? t("mode.offline.title")
+                    : t("mode.connecting.title")
               }
             >
               {mode === "live"
-                ? "● Live API"
+                ? t("mode.live")
                 : mode === "offline"
-                  ? "● Offline demo"
-                  : "● Connecting…"}
+                  ? t("mode.offline")
+                  : t("mode.connecting")}
             </span>
 
             {user ? (
@@ -829,9 +889,11 @@ export default function Home() {
                     {user.name}
                   </span>
                   <span className="block text-[10px] uppercase tracking-wide text-slate-500">
-                    {user.role === "authority"
-                      ? user.department?.short_name ?? "Authority"
-                      : "Citizen"}
+                    {user.role === "admin"
+                      ? t("admin.roleAdmin")
+                      : user.role === "authority"
+                        ? user.department?.short_name ?? "Authority"
+                        : t("admin.roleCitizen")}
                   </span>
                 </span>
                 <button
@@ -839,7 +901,7 @@ export default function Home() {
                   onClick={handleSignOut}
                   className="ml-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 hover:bg-white hover:text-slate-800"
                 >
-                  Sign out
+                  {t("auth.signOut")}
                 </button>
               </div>
             ) : (
@@ -848,7 +910,7 @@ export default function Home() {
                 onClick={() => setAuthOpen(true)}
                 className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700"
               >
-                Sign in
+                {t("auth.signIn")}
               </button>
             )}
           </div>
@@ -876,7 +938,7 @@ export default function Home() {
                 }`}
               >
                 <span>{item.icon}</span>
-                {item.label}
+                {t(item.labelKey)}
                 {item.id === "mine" && openMine > 0 && (
                   <span className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] text-white">
                     {openMine}
@@ -893,19 +955,19 @@ export default function Home() {
         <div className="mb-7 grid grid-cols-3 gap-2 sm:gap-3">
           <div className="rounded-2xl border border-[#dce5dc] bg-[#fffefa] px-3 py-3 shadow-[0_5px_16px_rgba(25,55,40,0.035)] sm:px-4">
             <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-              Total
+              {t("stats.total")}
             </p>
             <p className="text-xl font-bold text-slate-900">{stats.total}</p>
           </div>
           <div className="rounded-2xl border border-[#ead7ae] bg-[#fff7e8] px-3 py-3 shadow-[0_5px_16px_rgba(65,48,20,0.035)] sm:px-4">
             <p className="text-[11px] font-medium uppercase tracking-wide text-amber-800">
-              Active
+              {t("stats.active")}
             </p>
             <p className="text-xl font-bold text-amber-900">{stats.active}</p>
           </div>
           <div className="rounded-2xl border border-[#cfe2d1] bg-[#eaf4e8] px-3 py-3 shadow-[0_5px_16px_rgba(25,55,40,0.035)] sm:px-4">
             <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-600">
-              Resolved
+              {t("stats.resolved")}
             </p>
             <p className="text-xl font-bold text-emerald-700">
               {stats.resolved}
@@ -920,7 +982,7 @@ export default function Home() {
               type="button"
               onClick={() => setNotice(null)}
               className="font-semibold text-amber-700 hover:text-amber-900"
-              aria-label="Dismiss notice"
+              aria-label={t("notice.dismiss")}
             >
               ✕
             </button>
@@ -932,18 +994,17 @@ export default function Home() {
             <section className="space-y-4 lg:col-span-7">
               <div className="rounded-[22px] border border-[#dce5dc] bg-[#fffefa] p-5 shadow-[0_12px_32px_rgba(25,55,40,0.06)] sm:p-7">
                 <h2 className="text-xl font-bold tracking-tight text-[#193d31] sm:text-2xl">
-                  Report a Grievance
+                  {t("form.title")}
                 </h2>
                 <p className="mt-1.5 text-sm leading-6 text-[#56675f]">
-                  Add a photo and let CivicLens classify the issue and draft the
-                  complaint for you.
+                  {t("form.subtitle")}
                 </p>
 
                 <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                   {/* Photo + AI */}
                   <div>
                     <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Photo Evidence
+                      {t("form.photo")}
                     </label>
                     <input
                       ref={fileInputRef}
@@ -967,7 +1028,7 @@ export default function Home() {
                           onClick={clearImage}
                           className="absolute right-2 top-2 rounded-md bg-slate-900/80 px-2 py-1 text-[11px] font-semibold text-white hover:bg-slate-900"
                         >
-                          Remove
+                          {t("form.remove")}
                         </button>
                       </div>
                     ) : (
@@ -977,10 +1038,10 @@ export default function Home() {
                       >
                         <span className="text-2xl">📷</span>
                         <span className="text-sm font-medium text-slate-700">
-                          Tap to add a photo
+                          {t("form.addPhoto")}
                         </span>
                         <span className="text-[11px] text-slate-400">
-                          JPEG, PNG or WebP · up to 8 MB
+                          {t("form.photoHint")}
                         </span>
                       </label>
                     )}
@@ -997,16 +1058,16 @@ export default function Home() {
                         {aiLoading ? (
                           <>
                             <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-300 border-t-indigo-700" />
-                            Analysing…
+                            {t("form.analysing")}
                           </>
                         ) : (
-                          <>✨ Suggest category & complaint</>
+                          <>{t("form.suggest")}</>
                         )}
                       </button>
                       <span className="text-[11px] text-slate-400">
                         {mode === "live"
-                          ? "Photo is sent to your CivicLens API"
-                          : "Start the API for AI analysis"}
+                          ? t("form.photoLive")
+                          : t("form.photoOffline")}
                       </span>
                     </div>
 
@@ -1029,31 +1090,35 @@ export default function Home() {
                             }`}
                           >
                             {aiIsHeuristic
-                              ? "Keyword suggestion"
-                              : "AI suggestion"}
+                              ? t("form.keywordSuggestion")
+                              : t("form.aiSuggestion")}
                           </span>
                           <div className="flex items-center gap-1.5 text-[11px]">
                             <span className="rounded-full bg-white px-2 py-0.5 font-semibold text-indigo-700">
-                              {Math.round(aiResult.confidence * 100)}%{" "}
-                              {aiIsHeuristic ? "keyword match" : "confidence"}
+                              {t(
+                                aiIsHeuristic
+                                  ? "form.keywordMatch"
+                                  : "form.confidence",
+                                { value: Math.round(aiResult.confidence * 100) }
+                              )}
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 font-semibold capitalize ${SEVERITY_BADGE[aiResult.severity]}`}
                             >
-                              {aiResult.severity}
+                              {t(`sev.${aiResult.severity}`)}
                             </span>
                           </div>
                         </div>
                         {aiIsHeuristic && aiResult.evidence.length > 0 && (
                           <p className="mt-1.5 text-[11px] font-medium text-emerald-800">
-                            Matched in your description:{" "}
-                            {aiResult.evidence.join(", ")}
+                            {t("form.matched", {
+                              words: aiResult.evidence.join(", "),
+                            })}
                           </p>
                         )}
                         {aiIsHeuristic && aiResult.evidence.length === 0 && (
                           <p className="mt-1.5 text-[11px] font-semibold text-amber-800">
-                            No matching keywords found. Add a short description
-                            such as “deep pothole” or choose a category manually.
+                            {t("form.noMatch")}
                           </p>
                         )}
                         <p className="mt-1.5 text-sm font-semibold text-slate-900">
@@ -1065,7 +1130,7 @@ export default function Home() {
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-slate-500">
                             {aiResult.engine === "heuristic"
-                              ? "Keyword fallback"
+                              ? t("form.keywordFallback")
                               : aiResult.engine}{" "}
                             · {aiResult.department_short_name}
                           </span>
@@ -1075,7 +1140,7 @@ export default function Home() {
                             disabled={!aiHasEvidence}
                             className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            Apply to form
+                            {t("form.apply")}
                           </button>
                         </div>
                         {aiResult.notes && (
@@ -1090,7 +1155,7 @@ export default function Home() {
                   {/* Category Grid */}
                   <div>
                     <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Issue Category
+                      {t("form.category")}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {GRIEVANCE_CATEGORIES.map((cat) => {
@@ -1107,7 +1172,9 @@ export default function Home() {
                             }`}
                           >
                             <span className="text-base">{cat.icon}</span>
-                            <span className="leading-tight">{cat.label}</span>
+                            <span className="leading-tight">
+                              {categoryText(cat.id, "label") || cat.label}
+                            </span>
                           </button>
                         );
                       })}
@@ -1118,14 +1185,17 @@ export default function Home() {
                   <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-indigo-900">
-                        Auto-Tagged: {selectedCategory.authority.shortName}
+                        {t("form.autoTagged", {
+                          authority: selectedCategory.authority.shortName,
+                        })}
                       </span>
                       <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] text-indigo-700 shadow-xs">
                         {selectedCategory.authority.xHandle}
                       </span>
                     </div>
                     <p className="mt-1 text-indigo-700">
-                      {selectedCategory.authority.name} • Helpline:{" "}
+                      {selectedCategory.authority.name} •{" "}
+                      {t("form.helpline")}:{" "}
                       <span className="font-semibold">
                         {selectedCategory.authority.helpline}
                       </span>
@@ -1139,7 +1209,7 @@ export default function Home() {
                         htmlFor="locality"
                         className="block text-xs font-semibold uppercase tracking-wider text-slate-500"
                       >
-                        Locality / Ward
+                        {t("form.locality")}
                       </label>
                       <div className="flex items-center gap-3">
                         <button
@@ -1147,7 +1217,7 @@ export default function Home() {
                           onClick={() => setShowMap((value) => !value)}
                           className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
                         >
-                          {showMap ? "Hide map" : "🗺️ Pin on map"}
+                          {showMap ? t("form.hideMap") : t("form.pinMap")}
                         </button>
                         <button
                           type="button"
@@ -1156,10 +1226,10 @@ export default function Home() {
                           className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
                         >
                           {locating
-                            ? "Locating…"
+                            ? t("form.locating")
                             : coordinates
-                              ? "Refresh location"
-                              : "📍 Use my location"}
+                              ? t("form.refreshLocation")
+                              : t("form.useMyLocation")}
                         </button>
                       </div>
                     </div>
@@ -1176,7 +1246,7 @@ export default function Home() {
                       {detectedLocality &&
                         !BANGALORE_LOCALITIES.includes(detectedLocality) && (
                           <option value={detectedLocality}>
-                            {detectedLocality} (detected from pin)
+                            {t("form.detectedOption", { name: detectedLocality })}
                           </option>
                         )}
                       {BANGALORE_LOCALITIES.map((loc) => (
@@ -1200,32 +1270,46 @@ export default function Home() {
                       <div className="mt-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-700">
                         <div className="flex items-center justify-between gap-2">
                           <span>
-                            Attached: {coordinates.latitude.toFixed(5)},{" "}
-                            {coordinates.longitude.toFixed(5)}
+                            {t("form.attached", {
+                              coords: `${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}`,
+                            })}
                           </span>
                           <button
                             type="button"
                             onClick={() => {
                               setCoordinates(null);
                               setAddress(null);
+                              setWard(null);
+                              wardLocalityRef.current = null;
                               setLocationHint(null);
                               setDetectedLocality(null);
                               localityTouchedRef.current = false;
                             }}
                             className="font-semibold hover:text-emerald-900"
                           >
-                            Clear
+                            {t("form.clear")}
                           </button>
                         </div>
                         <p className="mt-0.5 text-emerald-800/80">
                           {address === null
-                            ? "Looking up the street address…"
+                            ? t("form.addressLoading")
                             : address ||
                               (integrations.reverse_geocoding
-                                ? "Street address unavailable for this pin."
-                                : "Street address lookup is off.")}
+                                ? t("form.addressUnavailable")
+                                : t("form.addressOff"))}
                         </p>
                       </div>
+                    )}
+                    {ward && (
+                      <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        {t("pin.ward", {
+                          wardNo: ward.ward_no,
+                          name: ward.ward_name,
+                        })}
+                        {ward.zone
+                          ? t("hint.zoneSuffix", { zone: ward.zone })
+                          : ""}
+                      </p>
                     )}
                     {locationHint && (
                       <p className="mt-1.5 text-[11px] text-slate-500">
@@ -1245,7 +1329,7 @@ export default function Home() {
                       htmlFor="description"
                       className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500"
                     >
-                      Grievance Details
+                      {t("form.details")}
                     </label>
                     <textarea
                       id="description"
@@ -1253,11 +1337,14 @@ export default function Home() {
                       rows={4}
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
-                      placeholder={selectedCategory.placeholder}
+                      placeholder={
+                        categoryText(selectedCategory.id, "ph") ||
+                        selectedCategory.placeholder
+                      }
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
                     />
                     <p className="mt-1 text-[11px] text-slate-400">
-                      AI drafts this for you — edit anything before submitting.
+                      {t("form.detailsHint")}
                     </p>
                   </div>
 
@@ -1267,7 +1354,7 @@ export default function Home() {
                       htmlFor="reporter"
                       className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500"
                     >
-                      Your Name {user ? "(optional)" : "(Optional)"}
+                      {t("form.name")}
                     </label>
                     <input
                       id="reporter"
@@ -1284,9 +1371,9 @@ export default function Home() {
                           onClick={() => setAuthOpen(true)}
                           className="font-semibold text-indigo-600 hover:underline"
                         >
-                          Sign in
+                          {t("auth.signIn")}
                         </button>{" "}
-                        to keep this report under My reports.
+                        {t("form.keepHint")}
                       </p>
                     )}
                   </div>
@@ -1296,9 +1383,7 @@ export default function Home() {
                     disabled={submitting || !description.trim()}
                     className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    {submitting
-                      ? "Submitting…"
-                      : "Generate Tracking ID & Tag Authority"}
+                    {submitting ? t("form.submitting") : t("form.submit")}
                   </button>
                 </form>
 
@@ -1307,7 +1392,7 @@ export default function Home() {
                   <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
-                        Grievance Registered
+                        {t("post.registered")}
                       </span>
                       <button
                         type="button"
@@ -1317,42 +1402,21 @@ export default function Home() {
                         className="rounded-md bg-white px-2 py-1 font-mono text-xs font-bold text-emerald-700 shadow-xs hover:bg-emerald-100"
                       >
                         {copiedId === justSubmitted.trackingNumber
-                          ? "Copied!"
+                          ? t("post.copied")
                           : justSubmitted.trackingNumber}
                       </button>
                     </div>
                     <p className="mt-2 text-xs text-emerald-800">
-                      Now dispatch your complaint to{" "}
-                      <strong>{justSubmitted.authority.shortName}</strong> on
-                      social media and their official help portal:
+                      {t("post.dispatch", {
+                        authority: justSubmitted.authority.shortName,
+                      })}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {integrations.x_posting &&
-                        (justSubmitted.xPostUrl ? (
-                          <a
-                            href={justSubmitted.xPostUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50"
-                          >
-                            View post on X ↗
-                          </a>
-                        ) : user && justSubmitted.ownerId === user.id ? (
-                          <button
-                            type="button"
-                            onClick={() => void postToX(justSubmitted)}
-                            disabled={postingX === justSubmitted.id}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {postingX === justSubmitted.id
-                              ? "Posting…"
-                              : "Post to X from CivicLens"}
-                          </button>
-                        ) : null)}
                       <a
                         href={buildXIntentUrl(
                           justSubmitted.authority,
-                          justSubmitted.categoryLabel,
+                          categoryText(justSubmitted.categoryId, "label") ||
+                            justSubmitted.categoryLabel,
                           justSubmitted.locality,
                           justSubmitted.description,
                           justSubmitted.trackingNumber
@@ -1364,7 +1428,7 @@ export default function Home() {
                         }
                         className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                       >
-                        Tag {justSubmitted.authority.xHandle} on X ↗
+                        {t("post.postX")}
                       </a>
                       <a
                         href={justSubmitted.authority.portalUrl}
@@ -1375,8 +1439,28 @@ export default function Home() {
                         }
                         className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                       >
-                        Open {justSubmitted.authority.portalName} ↗
+                        {t("post.openPortal", {
+                          portal: justSubmitted.authority.portalName,
+                        })}
                       </a>
+                      {justSubmitted.emailSent ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                          {t("post.emailSent")}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => dispatchEmailFor(justSubmitted)}
+                          disabled={emailingId === justSubmitted.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+                        >
+                          {emailingId === justSubmitted.id
+                            ? t("post.emailing")
+                            : t("post.email", {
+                                authority: justSubmitted.authority.shortName,
+                              })}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1387,14 +1471,14 @@ export default function Home() {
               <div className="rounded-[22px] border border-[#dce5dc] bg-[#fffefa] p-5 shadow-[0_12px_32px_rgba(25,55,40,0.06)]">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-900">
-                    Recent reports
+                    {t("recent.title")}
                   </h2>
                   <button
                     type="button"
                     onClick={() => setTab("track")}
                     className="text-xs font-semibold text-indigo-600 hover:underline"
                   >
-                    View all →
+                    {t("recent.viewAll")}
                   </button>
                 </div>
                 <div className="mt-3 space-y-3">
@@ -1408,7 +1492,7 @@ export default function Home() {
                   ))}
                   {grievances.length === 0 && (
                     <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-                      No reports yet. Be the first to report an issue.
+                      {t("recent.empty")}
                     </p>
                   )}
                 </div>
@@ -1422,11 +1506,9 @@ export default function Home() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">
-                  Track Grievances
+                  {t("track.title")}
                 </h2>
-                <p className="text-sm text-slate-500">
-                  Search by tracking number (e.g., CL-BLR-2026-4821) or locality.
-                </p>
+                <p className="text-sm text-slate-500">{t("track.subtitle")}</p>
               </div>
             </div>
 
@@ -1435,7 +1517,7 @@ export default function Home() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search tracking ID, locality, or authority..."
+                placeholder={t("track.placeholder")}
                 className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
               />
               <select
@@ -1443,18 +1525,18 @@ export default function Home() {
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="All">All Statuses</option>
-                <option value="Submitted">Submitted</option>
-                <option value="Acknowledged">Acknowledged</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Resolved">Resolved</option>
+                <option value="All">{t("track.allStatuses")}</option>
+                <option value="Submitted">{t("status.Submitted")}</option>
+                <option value="Acknowledged">{t("status.Acknowledged")}</option>
+                <option value="In Progress">{t("status.In Progress")}</option>
+                <option value="Resolved">{t("status.Resolved")}</option>
               </select>
             </div>
 
             <div className="mt-5 space-y-4">
               {filteredGrievances.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
-                  No grievances match your search.
+                  {t("track.empty")}
                 </div>
               ) : (
                 filteredGrievances.map((g) => (
@@ -1476,18 +1558,17 @@ export default function Home() {
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
                 <p className="text-3xl">👤</p>
                 <h2 className="mt-2 text-lg font-semibold text-slate-900">
-                  Sign in to see your reports
+                  {t("mine.signInTitle")}
                 </h2>
                 <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-                  CivicLens uses your phone number as a demo account so you can
-                  track everything you have reported.
+                  {t("mine.signInBody")}
                 </p>
                 <button
                   type="button"
                   onClick={() => setAuthOpen(true)}
                   className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
                 >
-                  Sign in
+                  {t("auth.signIn")}
                 </button>
               </div>
             ) : (
@@ -1495,7 +1576,7 @@ export default function Home() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-semibold text-slate-900">
-                      My reports
+                      {t("mine.title")}
                     </h2>
                     <p className="text-sm text-slate-500">
                       {user.name} · {user.phone}
@@ -1506,7 +1587,7 @@ export default function Home() {
                     onClick={() => setTab("report")}
                     className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                   >
-                    + New report
+                    {t("mine.new")}
                   </button>
                 </div>
 
@@ -1514,16 +1595,16 @@ export default function Home() {
 
                 <div className="mt-5 space-y-4">
                   {myLoading ? (
-                    <p className="text-sm text-slate-500">Loading your reports…</p>
+                    <p className="text-sm text-slate-500">{t("mine.loading")}</p>
                   ) : myReports.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
-                      You have not reported anything yet.{" "}
+                      {t("mine.empty")}{" "}
                       <button
                         type="button"
                         onClick={() => setTab("report")}
                         className="font-semibold text-indigo-600 hover:underline"
                       >
-                        Report an issue
+                        {t("mine.emptyLink")}
                       </button>
                       .
                     </div>
@@ -1536,18 +1617,38 @@ export default function Home() {
                         onCopy={copyTracking}
                         showSla
                         actions={
-                          integrations.x_posting && !g.xPostUrl ? (
-                            <button
-                              type="button"
-                              onClick={() => void postToX(g)}
-                              disabled={postingX === g.id}
-                              className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60"
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <a
+                              href={buildXIntentUrl(
+                                g.authority,
+                                categoryText(g.categoryId, "label") ||
+                                  g.categoryLabel,
+                                g.locality,
+                                g.description,
+                                g.trackingNumber
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => markAction(g.id, "taggedOnSocial")}
+                              className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50"
                             >
-                              {postingX === g.id
-                                ? "Posting to X…"
-                                : "Post to X from CivicLens"}
-                            </button>
-                          ) : null
+                              {t("post.postX")}
+                            </a>
+                            {!g.emailSent && (
+                              <button
+                                type="button"
+                                onClick={() => dispatchEmailFor(g)}
+                                disabled={emailingId === g.id}
+                                className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60"
+                              >
+                                {emailingId === g.id
+                                  ? t("post.emailing")
+                                  : t("post.email", {
+                                      authority: g.authority.shortName,
+                                    })}
+                              </button>
+                            )}
+                          </div>
                         }
                       />
                     ))
@@ -1558,12 +1659,20 @@ export default function Home() {
           </div>
         )}
 
+        {tab === "admin" && user?.role === "admin" && (
+          <AdminConsole
+            user={user}
+            departments={departments}
+            onReportsChanged={refreshAll}
+          />
+        )}
+
         {tab === "authority" && (
           <div>
             {user?.role === "authority" ? (
               authorityLoading && authorityReports.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
-                  Loading department queue…
+                  {t("mine.authorityLoading")}
                 </div>
               ) : (
                 <AuthorityConsole
@@ -1582,9 +1691,7 @@ export default function Home() {
                         )
                       )
                       .catch(() =>
-                        setNotice(
-                          "Could not refresh the authority queue. Check the API."
-                        )
+                        setNotice(t("notice.refreshFailed"))
                       )
                       .finally(() => setAuthorityLoading(false));
                   }}
@@ -1596,18 +1703,17 @@ export default function Home() {
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
                 <p className="text-3xl">🏛️</p>
                 <h2 className="mt-2 text-lg font-semibold text-slate-900">
-                  Authority access required
+                  {t("mine.authorityTitle")}
                 </h2>
                 <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-                  Sign in with the shared authority code to open your
-                  department&apos;s queue and update report statuses.
+                  {t("mine.authorityBody")}
                 </p>
                 <button
                   type="button"
                   onClick={() => setAuthOpen(true)}
                   className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
                 >
-                  Authority sign in
+                  {t("mine.authoritySignIn")}
                 </button>
               </div>
             )}
@@ -1617,10 +1723,8 @@ export default function Home() {
 
       <footer className="border-t border-[#dce5dc] bg-[#fffefa] py-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-slate-500 sm:flex-row sm:px-6">
-          <p>
-            CivicLens · AI-assisted civic reporting for Bengaluru · Prototype
-          </p>
-          <p>BBMP · BESCOM · BWSSB · BTP</p>
+          <p>{t("footer.tagline")}</p>
+          <p>{t("footer.depts")}</p>
         </div>
       </footer>
     </div>

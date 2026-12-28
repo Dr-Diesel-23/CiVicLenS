@@ -56,7 +56,7 @@ export function track(
 
 export function identifyUser(user: {
   id: string;
-  role: "citizen" | "authority";
+  role: "citizen" | "authority" | "admin";
   department?: string | null;
 }): void {
   if (!initialized) return;

@@ -114,6 +114,8 @@ class Report(Base):
     )
 
     locality: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    ward_no: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    ward_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     address: Mapped[str | None] = mapped_column(String(400), nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     reporter_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
@@ -136,6 +138,10 @@ class Report(Base):
     tagged_on_social: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     submitted_to_portal: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
+    )
+    email_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    email_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     x_post_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     x_posted_at: Mapped[datetime | None] = mapped_column(

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import OtpChallenge, User
-from .auth import normalize_phone, resolve_authority_department
+from .auth import normalize_phone, resolve_account_role
 
 logger = logging.getLogger("civiclens.otp")
 
@@ -208,14 +208,27 @@ def request_challenge(
     authority_code: str | None,
     department_id: str | None,
     request_ip: str | None,
+    admin_code: str | None = None,
 ) -> tuple[OtpChallenge, str, str, bool]:
     phone = normalize_phone(phone_raw)
 
-    department = resolve_authority_department(db, authority_code, department_id)
-    role = "authority" if department is not None else "citizen"
+    role, department = resolve_account_role(
+        db,
+        authority_code=authority_code,
+        department_id=department_id,
+        admin_code=admin_code,
+    )
 
     existing = db.scalar(select(User).where(User.phone == phone))
-    if existing is not None and existing.role == "authority" and role != "authority":
+    if existing is not None and existing.role in {"authority", "admin"} and role != existing.role:
+        if existing.role == "admin":
+            raise HTTPException(
+                status_code=401,
+                detail=(
+                    "This number is registered to an admin account. Use the "
+                    "Admin tab and enter the access code."
+                ),
+            )
         raise HTTPException(
             status_code=401,
             detail=(
@@ -379,8 +392,16 @@ def verify_challenge(
         )
         db.add(user)
     else:
-        if user.role == "authority" and challenge.role != "authority":
+        if user.role in {"authority", "admin"} and challenge.role != user.role:
             db.rollback()
+            if user.role == "admin":
+                raise HTTPException(
+                    status_code=401,
+                    detail=(
+                        "This number is registered to an admin account. Use the "
+                        "Admin tab and enter the access code."
+                    ),
+                )
             raise HTTPException(
                 status_code=401,
                 detail=(
@@ -388,9 +409,11 @@ def verify_challenge(
                     "Authority tab and enter the access code."
                 ),
             )
-        if challenge.role == "authority":
-            user.role = "authority"
-            user.department_id = challenge.department_id
+        if challenge.role in {"authority", "admin"}:
+            user.role = challenge.role
+            user.department_id = (
+                challenge.department_id if challenge.role == "authority" else None
+            )
         if not user.name.strip():
             user.name = challenge.name
 

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import Base, SessionLocal, engine
-from .routers import alerts, auth, classify, geo, meta, reports, social
+from .routers import admin, alerts, auth, classify, geo, meta, reports, social
 from .seed import seed_demo_reports, seed_reference_data
 from .services.telegram import poll_updates
 
@@ -46,9 +46,10 @@ async def lifespan(_: FastAPI):
         poll_task = asyncio.create_task(poll_updates())
 
     logger.info(
-        "CivicLens API ready (vlm=%s, geocode=%s, telegram=%s, push=%s, x=%s)",
+        "CivicLens API ready (vlm=%s, geocode=%s, wards=%s, telegram=%s, push=%s, x=%s)",
         "on" if settings.vlm_enabled else "off",
         "on" if settings.nominatim_enabled else "off",
+        "on" if settings.wards_enabled else "off",
         "on" if settings.telegram_enabled else "off",
         "on" if settings.web_push_enabled else "off",
         "on" if settings.x_enabled else "off",
@@ -85,6 +86,7 @@ app.include_router(alerts.router)
 app.include_router(reports.router)
 app.include_router(social.router)
 app.include_router(classify.router)
+app.include_router(admin.router)
 
 app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
 
@@ -98,8 +100,10 @@ def health() -> dict[str, object]:
         "classifier": "vlm" if settings.vlm_enabled else "heuristic",
         "integrations": {
             "reverse_geocoding": settings.nominatim_enabled,
+            "ward_lookup": settings.wards_enabled,
             "telegram": settings.telegram_enabled,
             "web_push": settings.web_push_enabled,
             "x_posting": settings.x_enabled,
+            "email_dispatch": settings.email_enabled,
         },
     }

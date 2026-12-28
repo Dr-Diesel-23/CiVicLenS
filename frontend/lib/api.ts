@@ -41,6 +41,8 @@ export interface ApiReport {
   category: ApiCategory;
   department: ApiDepartment;
   locality: string;
+  ward_no: number | null;
+  ward_name: string | null;
   address: string | null;
   description: string;
   reporter_name: string;
@@ -54,6 +56,7 @@ export interface ApiReport {
   authority_remark: string;
   tagged_on_social: boolean;
   submitted_to_portal: boolean;
+  email_sent: boolean;
   x_post_id: string | null;
   x_post_url: string | null;
   x_posted_at: string | null;
@@ -68,10 +71,47 @@ export interface ApiUser {
   id: string;
   name: string;
   phone: string;
-  role: "citizen" | "authority";
+  role: "citizen" | "authority" | "admin";
   department: ApiDepartment | null;
   telegram_linked: boolean;
   created_at: string;
+}
+
+export interface AdminStats {
+  reports: number;
+  reports_by_status: Record<string, number>;
+  reports_by_department: Record<string, number>;
+  reports_emailed: number;
+  users: number;
+  users_by_role: Record<string, number>;
+  departments: number;
+  categories: number;
+}
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  phone: string;
+  role: string;
+  department: ApiDepartment | null;
+  created_at: string;
+  report_count: number;
+}
+
+export interface AdminBulkDeleteResult {
+  deleted: number;
+  images_removed: number;
+}
+
+export interface AdminDeleteReportResult {
+  deleted: string;
+  tracking_number: string;
+  image_removed: boolean;
+}
+
+export interface AdminDeleteUserResult {
+  deleted: string;
+  reports_unlinked: number;
 }
 
 export interface AuthResponse {
@@ -82,9 +122,11 @@ export interface AuthResponse {
 
 export interface ApiIntegrations {
   reverse_geocoding: boolean;
+  ward_lookup?: boolean;
   telegram: boolean;
   web_push: boolean;
   x_posting: boolean;
+  email_dispatch?: boolean;
 }
 
 export interface ApiMeta {
@@ -105,6 +147,15 @@ export interface GeocodeResult {
   latitude: number;
   longitude: number;
   cached: boolean;
+}
+
+export interface WardResult {
+  ward_no: number;
+  ward_name: string;
+  zone: string | null;
+  assembly_constituency: string | null;
+  suggested_locality: string | null;
+  suggested_locality_distance_meters: number | null;
 }
 
 export interface TelegramStatus {
@@ -287,6 +338,18 @@ export function updateReportActions(
   });
 }
 
+export interface EmailDispatchResult {
+  sent: boolean;
+  reason: string;
+  detail: string;
+}
+
+export function dispatchEmail(reportId: string): Promise<EmailDispatchResult> {
+  return request<EmailDispatchResult>(`/api/reports/${reportId}/dispatch-email`, {
+    method: "POST",
+  });
+}
+
 export interface OtpRequestOut {
   challenge_id: string;
   phone_masked: string;
@@ -308,6 +371,7 @@ export function requestOtp(input: {
   name?: string;
   phone: string;
   authorityCode?: string;
+  adminCode?: string;
   departmentId?: string;
 }): Promise<OtpRequestOut> {
   return request<OtpRequestOut>("/api/auth/otp/request", {
@@ -317,6 +381,7 @@ export function requestOtp(input: {
       name: input.name || null,
       phone: input.phone,
       authority_code: input.authorityCode || null,
+      admin_code: input.adminCode || null,
       department_id: input.departmentId || null,
     }),
   });
@@ -334,6 +399,7 @@ export function login(input: {
   name: string;
   phone: string;
   authorityCode?: string;
+  adminCode?: string;
   departmentId?: string;
 }): Promise<AuthResponse> {
   return request<AuthResponse>("/api/auth/login", {
@@ -343,8 +409,81 @@ export function login(input: {
       name: input.name,
       phone: input.phone,
       authority_code: input.authorityCode || null,
+      admin_code: input.adminCode || null,
       department_id: input.departmentId || null,
     }),
+  });
+}
+
+/* ---- Admin portal ---- */
+
+export function fetchAdminStats(): Promise<AdminStats> {
+  return request<AdminStats>("/api/admin/stats");
+}
+
+export function fetchAdminReports(query: {
+  q?: string;
+  status?: string;
+  departmentId?: string;
+  emailed?: boolean;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<{ items: ApiReport[]; total: number }> {
+  const params = new URLSearchParams();
+  params.set("limit", String(query.limit ?? 200));
+  if (query.q) params.set("q", query.q);
+  if (query.status) params.set("status", query.status);
+  if (query.departmentId) params.set("department_id", query.departmentId);
+  if (query.emailed !== undefined) params.set("emailed", String(query.emailed));
+  if (query.offset) params.set("offset", String(query.offset));
+  return request<{ items: ApiReport[]; total: number }>(
+    `/api/admin/reports?${params.toString()}`
+  );
+}
+
+export function deleteAdminReport(
+  reportId: string
+): Promise<AdminDeleteReportResult> {
+  return request<AdminDeleteReportResult>(`/api/admin/reports/${reportId}`, {
+    method: "DELETE",
+  });
+}
+
+export function bulkDeleteAdminReports(input: {
+  ids?: string[];
+  scope: "selected" | "status" | "all";
+  status?: string;
+  confirm?: boolean;
+}): Promise<AdminBulkDeleteResult> {
+  return request<AdminBulkDeleteResult>("/api/admin/reports/bulk-delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ids: input.ids ?? [],
+      scope: input.scope,
+      status: input.status ?? null,
+      confirm: input.confirm ?? false,
+    }),
+  }, 30_000);
+}
+
+export function fetchAdminUsers(query: {
+  q?: string;
+  role?: string;
+} = {}): Promise<{ items: AdminUser[]; total: number }> {
+  const params = new URLSearchParams();
+  if (query.q) params.set("q", query.q);
+  if (query.role) params.set("role", query.role);
+  return request<{ items: AdminUser[]; total: number }>(
+    `/api/admin/users?${params.toString()}`
+  );
+}
+
+export function deleteAdminUser(
+  userId: string
+): Promise<AdminDeleteUserResult> {
+  return request<AdminDeleteUserResult>(`/api/admin/users/${userId}`, {
+    method: "DELETE",
   });
 }
 
@@ -365,6 +504,17 @@ export function reverseGeocode(
     lng: longitude.toFixed(6),
   });
   return request<GeocodeResult>(`/api/geo/reverse?${params.toString()}`, undefined, 15_000);
+}
+
+export function reverseWard(
+  latitude: number,
+  longitude: number
+): Promise<WardResult> {
+  const params = new URLSearchParams({
+    lat: latitude.toFixed(6),
+    lng: longitude.toFixed(6),
+  });
+  return request<WardResult>(`/api/geo/ward?${params.toString()}`, undefined, 10_000);
 }
 
 export function fetchTelegramStatus(): Promise<TelegramStatus> {

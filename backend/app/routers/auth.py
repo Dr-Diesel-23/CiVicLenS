@@ -21,7 +21,7 @@ from ..services.auth import (
     create_token,
     get_current_user,
     normalize_phone,
-    resolve_authority_department,
+    resolve_account_role,
 )
 from ..services.otp import mask_phone, request_challenge, verify_challenge
 
@@ -50,10 +50,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
 
     phone = normalize_phone(payload.phone)
     name = payload.name.strip()
-    department = resolve_authority_department(
-        db, payload.authority_code, payload.department_id
+    role, department = resolve_account_role(
+        db,
+        authority_code=payload.authority_code,
+        department_id=payload.department_id,
+        admin_code=payload.admin_code,
     )
-    wants_authority = department is not None
 
     user = db.scalar(select(User).where(User.phone == phone))
 
@@ -62,16 +64,15 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
             id=uuid.uuid4().hex,
             name=name,
             phone=phone,
-            role="authority" if wants_authority else "citizen",
+            role=role,
             department_id=department.id if department else None,
         )
         db.add(user)
     else:
         user.name = name or user.name
-        if wants_authority:
-            user.role = "authority"
-        if department is not None:
-            user.department_id = department.id
+        if role in {"authority", "admin"}:
+            user.role = role
+            user.department_id = department.id if department else None
 
     db.commit()
     user = _load_user(db, user.id)
@@ -93,6 +94,7 @@ def request_otp(
         phone_raw=payload.phone,
         authority_code=payload.authority_code,
         department_id=payload.department_id,
+        admin_code=payload.admin_code,
         request_ip=request.client.host if request.client else None,
     )
     return OtpRequestOut(

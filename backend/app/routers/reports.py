@@ -7,6 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..constants import REMARK_BY_STATUS, STATUSES, next_status
+from ..config import settings
 from ..database import get_db
 from ..models import Category, Report, StatusEvent, User
 from ..schemas import (
@@ -21,6 +22,8 @@ from ..services.geo import haversine_meters
 from ..services.notifications import notify_report_status
 from ..services.privacy import serialize_report
 from ..services.storage import delete_report_image, save_report_image
+from ..services.wards import ward_by_name, ward_by_number
+from ..services.email_dispatch import send_complaint_email
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -131,6 +134,7 @@ def list_reports(
             or_(
                 Report.tracking_number.ilike(pattern),
                 Report.locality.ilike(pattern),
+                Report.ward_name.ilike(pattern),
                 Report.address.ilike(pattern),
                 Report.description.ilike(pattern),
             )
@@ -158,6 +162,8 @@ async def create_report(
     reporter_name: str = Form(default=""),
     latitude: float | None = Form(default=None),
     longitude: float | None = Form(default=None),
+    ward_no: int | None = Form(default=None),
+    ward_name: str | None = Form(default=None, max_length=120),
     ai_category: str | None = Form(default=None),
     ai_confidence: float | None = Form(default=None),
     ai_summary: str | None = Form(default=None),
@@ -173,6 +179,18 @@ async def create_report(
         raise HTTPException(status_code=400, detail="Latitude out of range.")
     if longitude is not None and not -180 <= longitude <= 180:
         raise HTTPException(status_code=400, detail="Longitude out of range.")
+
+    # The ward is resolved from the bundled BBMP polygons on the client; accept
+    # only real wards and keep the canonical number/name from the dataset.
+    resolved_ward = None
+    if ward_no is not None:
+        resolved_ward = ward_by_number(ward_no)
+        if resolved_ward is None:
+            raise HTTPException(
+                status_code=400, detail=f"Unknown BBMP ward number: {ward_no}"
+            )
+    elif ward_name and ward_name.strip():
+        resolved_ward = ward_by_name(ward_name.strip())
 
     image_url = None
     image_sha256 = None
@@ -193,6 +211,8 @@ async def create_report(
         category_id=category.id,
         department_id=category.department_id,
         locality=locality.strip(),
+        ward_no=resolved_ward.ward_no if resolved_ward else None,
+        ward_name=resolved_ward.ward_name if resolved_ward else None,
         address=(address.strip()[:400] if address and address.strip() else None),
         description=description.strip(),
         reporter_name=reporter_name.strip()
@@ -299,3 +319,55 @@ def update_actions(
 
     db.commit()
     return serialize_report(_get_report(db, report.id), None)
+
+
+@router.post("/{report_id}/dispatch-email", response_model=dict)
+def dispatch_email(
+    report_id: str,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Manually dispatch the complaint email for a report.
+
+    Dormant unless SMTP credentials and a department grievance address are
+    configured. Returns whether the email was sent and why not if not.
+    """
+    report = _get_report(db, report_id)
+
+    if not settings.email_enabled:
+        return {
+            "sent": False,
+            "reason": "email_not_configured",
+            "detail": "SMTP credentials are not set in backend/.env.",
+        }
+
+    to = settings.department_grievance_emails.get(report.department_id)
+    if not to:
+        return {
+            "sent": False,
+            "reason": "no_department_email",
+            "detail": f"No grievance email configured for {report.department_id}.",
+        }
+
+    if report.email_sent:
+        return {
+            "sent": False,
+            "reason": "already_sent",
+            "detail": f"Email already sent at {report.email_sent_at.isoformat() if report.email_sent_at else 'unknown'}.",
+        }
+
+    ok = send_complaint_email(report)
+    if ok:
+        report.email_sent = True
+        report.email_sent_at = datetime.now(timezone.utc)
+        db.commit()
+        return {
+            "sent": True,
+            "reason": "sent",
+            "detail": f"Complaint email sent to {to}.",
+        }
+
+    return {
+        "sent": False,
+        "reason": "send_failed",
+        "detail": "SMTP send failed. Check the API logs.",
+    }

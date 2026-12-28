@@ -50,6 +50,12 @@ backend/.env
 .idea/
 .vscode/
 
+# local dev server logs
+backend/backend-server.log
+backend/backend-server.err
+frontend/frontend-server.log
+frontend/frontend-server.err
+
 # vercel
 .vercel
 

@@ -26,8 +26,10 @@ def get_meta(db: Session = Depends(get_db)) -> MetaOut:
         statuses=STATUSES,
         integrations=IntegrationsOut(
             reverse_geocoding=settings.nominatim_enabled,
+            ward_lookup=settings.wards_enabled,
             telegram=settings.telegram_enabled,
             web_push=settings.web_push_enabled,
             x_posting=settings.x_enabled,
+            email_dispatch=settings.email_enabled,
         ),
     )

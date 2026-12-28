@@ -98,6 +98,31 @@ def resolve_authority_department(
     return department
 
 
+def resolve_account_role(
+    db: Session,
+    *,
+    authority_code: str | None,
+    department_id: str | None,
+    admin_code: str | None,
+) -> tuple[str, Department | None]:
+    """Resolve the account role requested at sign-in.
+
+    Returns ``("admin", None)`` for a valid admin code, ``("authority",
+    department)`` for a valid authority code + department, or
+    ``("citizen", None)`` when neither was supplied.
+    """
+    if admin_code:
+        if not secrets.compare_digest(admin_code.strip(), settings.admin_access_code):
+            raise HTTPException(
+                status_code=401, detail="That admin access code is not valid."
+            )
+        return "admin", None
+    department = resolve_authority_department(db, authority_code, department_id)
+    if department is not None:
+        return "authority", department
+    return "citizen", None
+
+
 def _b64encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
@@ -166,5 +191,13 @@ def get_authority_user(user: User = Depends(get_current_user)) -> User:
     if user.role != "authority":
         raise HTTPException(
             status_code=403, detail="This action requires an authority account."
+        )
+    return user
+
+
+def get_admin_user(user: User = Depends(get_current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=403, detail="This action requires an admin account."
         )
     return user

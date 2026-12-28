@@ -22,7 +22,7 @@ def mask_name(raw: str | None) -> str:
 def serialize_report(report: Report, viewer: User | None) -> ReportOut:
     out = ReportOut.model_validate(report)
     if viewer is not None and (
-        viewer.id == report.user_id or viewer.role == "authority"
+        viewer.id == report.user_id or viewer.role in {"authority", "admin"}
     ):
         return out
     return out.model_copy(update={"reporter_name": mask_name(out.reporter_name)})

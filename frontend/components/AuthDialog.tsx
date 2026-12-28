@@ -8,6 +8,7 @@ import {
   requestOtp,
   verifyOtp,
 } from "@/lib/api";
+import { useLanguage } from "@/lib/i18n";
 
 interface AuthDialogProps {
   open: boolean;
@@ -22,7 +23,8 @@ export default function AuthDialog({
   onClose,
   onAuthenticated,
 }: AuthDialogProps) {
-  const [mode, setMode] = useState<"citizen" | "authority">("citizen");
+  const { t } = useLanguage();
+  const [mode, setMode] = useState<"citizen" | "authority" | "admin">("citizen");
   const [step, setStep] = useState<"request" | "verify">("request");
   const [name, setName] = useState("");
   const [needsName, setNeedsName] = useState(false);
@@ -75,7 +77,7 @@ export default function AuthDialog({
     setResendWait(0);
   }
 
-  function switchMode(next: "citizen" | "authority") {
+  function switchMode(next: "citizen" | "authority" | "admin") {
     setMode(next);
     resetToRequest();
     setNeedsName(false);
@@ -95,6 +97,7 @@ export default function AuthDialog({
         phone: phone.trim(),
         name: needsName ? name.trim() : undefined,
         authorityCode: mode === "authority" ? accessCode.trim() : undefined,
+        adminCode: mode === "admin" ? accessCode.trim() : undefined,
         departmentId: mode === "authority" ? departmentId || undefined : undefined,
       });
       setChallengeId(response.challenge_id);
@@ -166,45 +169,53 @@ export default function AuthDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="auth-title" className="text-lg font-bold text-slate-900">
-              Sign in or register
+              {t("auth.title")}
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Returning? Just your mobile number and a one-time code. New
-              numbers register with a name.
-            </p>
+            <p className="mt-1 text-sm text-slate-500">{t("auth.subtitle")}</p>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close sign in"
+            aria-label={t("auth.close")}
             className="rounded-md px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             ✕
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => switchMode("citizen")}
-            className={`rounded-lg px-3 py-2 transition ${
+            className={`rounded-lg px-2 py-2 transition ${
               mode === "citizen"
                 ? "bg-white text-emerald-800 shadow-sm"
                 : "text-slate-500 hover:text-slate-700"
             }`}
           >
-            🧑 Citizen
+            {t("auth.citizenTab")}
           </button>
           <button
             type="button"
             onClick={() => switchMode("authority")}
-            className={`rounded-lg px-3 py-2 transition ${
+            className={`rounded-lg px-2 py-2 transition ${
               mode === "authority"
                 ? "bg-white text-emerald-800 shadow-sm"
                 : "text-slate-500 hover:text-slate-700"
             }`}
           >
-            🏛️ Authority
+            {t("auth.authorityTab")}
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode("admin")}
+            className={`rounded-lg px-2 py-2 transition ${
+              mode === "admin"
+                ? "bg-white text-emerald-800 shadow-sm"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            {t("auth.adminTab")}
           </button>
         </div>
 
@@ -213,7 +224,7 @@ export default function AuthDialog({
           className="mt-4 space-y-3"
         >
           <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Mobile number
+            {t("auth.mobile")}
             <input
               required
               type="tel"
@@ -228,15 +239,15 @@ export default function AuthDialog({
               className={inputClass}
             />
             <span className="mt-1 block text-[11px] font-normal normal-case tracking-normal text-slate-400">
-              10-digit Indian mobile, or include +country code.
+              {t("auth.mobileHint")}
             </span>
           </label>
 
           {needsName && (
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Full name{" "}
+              {t("auth.fullName")}{" "}
               <span className="font-normal normal-case text-emerald-700">
-                (new account)
+                {t("auth.newAccount")}
               </span>
               <input
                 required
@@ -244,7 +255,13 @@ export default function AuthDialog({
                 minLength={2}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={mode === "authority" ? "Inspector Rao" : "Rahul V."}
+                placeholder={
+                  mode === "authority"
+                    ? "Inspector Rao"
+                    : mode === "admin"
+                      ? "CivicLens Admin"
+                      : "Rahul V."
+                }
                 className={inputClass}
               />
             </label>
@@ -253,14 +270,14 @@ export default function AuthDialog({
           {mode === "authority" && (
             <>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Department
+                {t("auth.department")}
                 <select
                   required
                   value={departmentId}
                   onChange={(e) => setDepartmentId(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-slate-900 focus:border-emerald-600 focus:outline-none"
                 >
-                  <option value="">Select your department</option>
+                  <option value="">{t("auth.selectDepartment")}</option>
                   {departments.map((department) => (
                     <option key={department.id} value={department.id}>
                       {department.short_name} — {department.name}
@@ -270,20 +287,39 @@ export default function AuthDialog({
               </label>
 
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Authority access code
+                {t("auth.accessCode")}
                 <input
                   required
                   type="password"
                   autoComplete="off"
                   value={accessCode}
                   onChange={(e) => setAccessCode(e.target.value)}
-                  placeholder="Enter access code"
+                  placeholder={t("auth.accessCodePlaceholder")}
                   className={inputClass}
                 />
               </label>
               <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-                Authority access is restricted. Contact the CivicLens
-                administrator if you need a department account.
+                {t("auth.accessNote")}
+              </p>
+            </>
+          )}
+
+          {mode === "admin" && (
+            <>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                {t("auth.adminCode")}
+                <input
+                  required
+                  type="password"
+                  autoComplete="off"
+                  value={accessCode}
+                  onChange={(e) => setAccessCode(e.target.value)}
+                  placeholder={t("auth.adminCodePlaceholder")}
+                  className={inputClass}
+                />
+              </label>
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                {t("auth.adminAccessNote")}
               </p>
             </>
           )}
@@ -292,8 +328,7 @@ export default function AuthDialog({
             <>
               {needsName && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-                  This number is new. Enter your name once to create the account;
-                  future sign-ins only need the code.
+                  {t("auth.newNumberNote")}
                 </p>
               )}
               <button
@@ -302,24 +337,24 @@ export default function AuthDialog({
                 className="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy
-                  ? "Sending code…"
+                  ? t("auth.sending")
                   : resendWait > 0
-                    ? `Resend in ${resendWait}s`
+                    ? t("auth.resendIn", { seconds: resendWait })
                     : needsName
-                      ? "Create account & send code"
-                      : "Send code"}
+                      ? t("auth.createAccount")
+                      : t("auth.sendCode")}
               </button>
             </>
           ) : (
             <>
               <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                {isNewUser ? "Creating your account. " : ""}
+                {isNewUser ? t("auth.creatingAccount") : ""}
                 {delivery === "console"
-                  ? `Demo mode: no SMS is sent to ${phoneMasked || phone}. Use the code shown below.`
-                  : `Code sent to ${phoneMasked || phone}. Enter the 6-digit code.`}
+                  ? t("auth.demoNoSms", { phone: phoneMasked || phone })
+                  : t("auth.codeSent", { phone: phoneMasked || phone })}
               </p>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                One-time code
+                {t("auth.otpLabel")}
                 <input
                   required
                   autoFocus
@@ -337,21 +372,21 @@ export default function AuthDialog({
                 disabled={busy}
                 className="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {busy ? "Verifying…" : "Verify code"}
+                {busy ? t("auth.verifying") : t("auth.verify")}
               </button>
               <p className="text-[11px] text-slate-400">
                 {delivery === "console"
-                  ? "Need a fresh code? "
-                  : "Didn’t receive it? "}
+                  ? t("auth.needFresh")
+                  : t("auth.didntReceive")}
                 {resendWait > 0 ? (
-                  `Request again in ${resendWait}s`
+                  t("auth.requestIn", { seconds: resendWait })
                 ) : (
                   <button
                     type="button"
                     onClick={resetToRequest}
                     className="font-semibold text-emerald-700 hover:underline"
                   >
-                    Request again
+                    {t("auth.requestAgain")}
                   </button>
                 )}
               </p>
@@ -360,11 +395,9 @@ export default function AuthDialog({
 
           {devCode && (
             <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-              <span className="font-semibold">Demo mode:</span> your code is{" "}
-              <span className="font-mono text-sm font-bold">{devCode}</span>.
-              Enter it above. Add Fast2SMS or Twilio keys in{" "}
-              <code className="rounded bg-white px-1">backend/.env</code> to send
-              real SMS.
+              <span className="font-semibold">{t("auth.demoPrefix")}</span>
+              <span className="font-mono text-sm font-bold">{devCode}</span>
+              {t("auth.demoSuffix")}
             </p>
           )}
 
@@ -376,7 +409,7 @@ export default function AuthDialog({
 
           {step === "verify" && !isNewUser && accountName && (
             <p className="text-center text-[11px] text-slate-400">
-              Signing in as {accountName}
+              {t("auth.signingInAs", { name: accountName })}
             </p>
           )}
         </form>

@@ -311,5 +311,5 @@ export function buildXIntentUrl(
   trackingNumber: string
 ): string {
   const text = `${authority.xHandle} Civic grievance (${categoryLabel}) in ${locality}, Bengaluru: "${description.slice(0, 110)}"\n\nTracking ID: ${trackingNumber} via #CivicLens #Bengaluru`;
-  return `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+  return `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
 }

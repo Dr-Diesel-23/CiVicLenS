@@ -15,6 +15,8 @@ export interface Grievance {
   categoryLabel: string;
   authority: Authority;
   locality: string;
+  wardNo?: number | null;
+  wardName?: string | null;
   address?: string | null;
   description: string;
   reporterName: string;
@@ -24,6 +26,7 @@ export interface Grievance {
   authorityRemark: string;
   taggedOnSocial: boolean;
   submittedToPortal: boolean;
+  emailSent?: boolean;
   xPostUrl?: string | null;
   imageUrl?: string;
   aiConfidence?: number;
@@ -179,6 +182,8 @@ export function fromApiReport(report: ApiReport): Grievance {
       helpline: report.department.helpline,
     },
     locality: report.locality,
+    wardNo: report.ward_no,
+    wardName: report.ward_name,
     address: report.address,
     description: report.description,
     reporterName: report.reporter_name,
@@ -188,6 +193,7 @@ export function fromApiReport(report: ApiReport): Grievance {
     authorityRemark: report.authority_remark,
     taggedOnSocial: report.tagged_on_social,
     submittedToPortal: report.submitted_to_portal,
+    emailSent: report.email_sent,
     xPostUrl: report.x_post_url,
     imageUrl: mediaUrl(report.image_url) ?? undefined,
     aiConfidence: report.ai_confidence ?? undefined,
