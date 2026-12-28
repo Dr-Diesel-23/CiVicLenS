@@ -11,9 +11,11 @@ import mimetypes
 import smtplib
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import quote
 
 from ..config import settings
 from ..models import Report
+from .privacy import mask_name
 
 logger = logging.getLogger("civiclens.email_dispatch")
 
@@ -38,8 +40,14 @@ def _attach_report_image(msg: EmailMessage, image_url: str | None) -> None:
     )
 
 
-def build_complaint_email(report: Report) -> EmailMessage:
-    """Build the email message for a report."""
+def _complaint_subject(report: Report) -> str:
+    return (
+        f"CivicLens Complaint {report.tracking_number} · "
+        f"{report.department.short_name} · {report.category.label}"
+    )
+
+
+def _complaint_lines(report: Report, reporter_name: str | None = None) -> list[str]:
     dept = report.department
     cat = report.category
 
@@ -52,7 +60,7 @@ def build_complaint_email(report: Report) -> EmailMessage:
         + (f" · BBMP Ward {report.ward_no} ({report.ward_name})" if report.ward_no else ""),
         f"Status: {report.status}",
         f"Reported: {report.created_at.isoformat()}",
-        f"Reporter: {report.reporter_name or 'Bengaluru Citizen'}",
+        f"Reporter: {reporter_name or report.reporter_name or 'Bengaluru Citizen'}",
     ]
     if report.latitude is not None and report.longitude is not None:
         maps_url = (
@@ -77,13 +85,19 @@ def build_complaint_email(report: Report) -> EmailMessage:
         lines.append("")
     lines.append("This complaint was filed through CivicLens. Reply to the citizen "
                  "or update the status in the CivicLens authority console.")
+    return lines
+
+
+def build_complaint_email(report: Report) -> EmailMessage:
+    """Build the email message for a report."""
+    dept = report.department
 
     msg = EmailMessage()
-    msg["Subject"] = f"CivicLens Complaint {report.tracking_number} · {dept.short_name} · {cat.label}"
+    msg["Subject"] = _complaint_subject(report)
     msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from}>"
     msg["To"] = settings.department_grievance_emails.get(dept.id, "")
     msg["Reply-To"] = settings.smtp_from
-    msg.set_content("\n".join(lines))
+    msg.set_content("\n".join(_complaint_lines(report)))
     _attach_report_image(msg, report.image_url)
     return msg
 
@@ -91,6 +105,24 @@ def build_complaint_email(report: Report) -> EmailMessage:
 def department_email(department_id: str) -> str | None:
     """Return the configured grievance email for a department, if any."""
     return settings.department_grievance_emails.get(department_id)
+
+
+def build_mailto_url(report: Report) -> str | None:
+    """Return a mailto: link that opens the citizen's email app pre-filled.
+
+    This is the fallback when SMTP dispatch is not configured, so the
+    complaint can still be sent from the citizen's own mailbox. The reporter
+    name is masked because the dispatch endpoint is public.
+    """
+    to = department_email(report.department_id)
+    if not to:
+        return None
+    subject = _complaint_subject(report)
+    body = "\n".join(_complaint_lines(report, reporter_name=mask_name(report.reporter_name)))
+    return (
+        f"mailto:{quote(to, safe='@')}"
+        f"?subject={quote(subject, safe='')}&body={quote(body, safe='')}"
+    )
 
 
 def send_complaint_email(report: Report) -> bool:

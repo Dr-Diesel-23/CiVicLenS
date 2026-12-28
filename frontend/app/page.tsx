@@ -735,7 +735,16 @@ export default function Home() {
         replaceEverywhere({ ...g, emailSent: true });
         setNotice(t("notice.emailAlready"));
       } else if (result.reason === "email_not_configured") {
-        setNotice(t("notice.emailNotConfigured"));
+        if (result.mailto) {
+          window.location.href = result.mailto;
+          setNotice(
+            t("notice.emailOpeningClient", {
+              authority: g.authority.shortName,
+            })
+          );
+        } else {
+          setNotice(t("notice.emailNotConfigured"));
+        }
       } else {
         setNotice(t("notice.emailFailed", { detail: result.detail }));
       }

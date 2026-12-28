@@ -102,10 +102,21 @@ def seed_demo_reports(db: Session) -> None:
 
     categories = {category.id: category for category in db.scalars(select(Category)).all()}
 
+    from .services.wards import ward_for_point
+
     for item in demo_reports:
         category = categories[item["category_id"]]
+        fields = {key: value for key, value in item.items() if key != "category_id"}
+        # Fill ward details from the bundled polygons so seeded reports match
+        # the pin-to-ward lookup used for new reports.
+        if fields.get("latitude") is not None and fields.get("longitude") is not None:
+            match = ward_for_point(fields["latitude"], fields["longitude"])
+            if match is not None:
+                fields["ward_no"] = match.ward.ward_no
+                fields["ward_name"] = match.ward.ward_name
         report = Report(
-            **{key: value for key, value in item.items() if key != "category_id"},
+            id=uuid.uuid4().hex,
+            **fields,
             category_id=category.id,
             department_id=category.department_id,
         )

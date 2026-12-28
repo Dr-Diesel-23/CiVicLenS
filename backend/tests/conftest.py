@@ -27,6 +27,18 @@ os.environ["X_ACCESS_TOKEN"] = ""
 os.environ["X_ACCESS_TOKEN_SECRET"] = ""
 os.environ["SENTRY_DSN"] = ""
 os.environ["ALLOW_LEGACY_LOGIN"] = "true"
+# Pin role codes and SMTP settings so rotated local .env values never break tests.
+os.environ["AUTHORITY_ACCESS_CODE"] = "CIVIC-AUTH"
+os.environ["ADMIN_ACCESS_CODE"] = "CIVIC-ADMIN"
+os.environ["AUTH_SECRET"] = "test-secret-not-for-production"
+os.environ["SMTP_HOST"] = ""
+os.environ["SMTP_USERNAME"] = ""
+os.environ["SMTP_PASSWORD"] = ""
+os.environ["SMTP_FROM"] = ""
+os.environ["DEPARTMENT_GRIEVANCE_EMAILS"] = (
+    '{"bbmp": "grievance@bbmp.gov.in", "bescom": "grievance@bescom.karnataka.gov.in", '
+    '"bwssb": "grievance@bwssb.karnataka.gov.in", "btp": "trafficpolice@btp.gov.in"}'
+)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

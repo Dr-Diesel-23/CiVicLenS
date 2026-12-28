@@ -698,6 +698,7 @@ def test_email_dispatch_dormant_without_smtp(client):
             "category_id": "potholes",
             "locality": "Koramangala",
             "description": "Pothole near the ward office gate.",
+            "reporter_name": "Ananya Rao",
         },
     )
     report = created.json()["report"]
@@ -708,6 +709,18 @@ def test_email_dispatch_dormant_without_smtp(client):
     payload = response.json()
     assert payload["sent"] is False
     assert payload["reason"] == "email_not_configured"
+    # Fallback: a mailto: link for the citizen's own email app, with the
+    # complaint pre-filled and the reporter name masked (public endpoint).
+    mailto = payload["mailto"]
+    assert mailto.startswith("mailto:grievance@bbmp.gov.in?subject=")
+    assert "body=" in mailto
+    from urllib.parse import unquote
+
+    decoded = unquote(mailto)
+    assert report["tracking_number"] in decoded
+    assert "Pothole near the ward office gate." in decoded
+    assert "Reporter: Ananya R." in decoded
+    assert "Ananya Rao" not in decoded
 
     fetched = client.get(f"/api/reports/{report['id']}").json()
     assert fetched["email_sent"] is False

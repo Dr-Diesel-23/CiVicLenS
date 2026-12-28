@@ -143,6 +143,8 @@ const en = {
   "notice.emailAlready": "This complaint was already emailed.",
   "notice.emailNotConfigured":
     "Email dispatch is not configured yet. Add SMTP settings to backend/.env and restart the API.",
+  "notice.emailOpeningClient":
+    "Email dispatch isn’t configured, so your email app is opening with the complaint pre-filled. Send it to {authority} from there.",
   "notice.emailFailed": "Could not send the email: {detail}",
   "notice.emailOffline": "Email dispatch needs the live API.",
   "remark.localOffline":
@@ -426,6 +428,8 @@ const kn: Dictionary = {
   "notice.emailAlready": "ಈ ದೂರನ್ನು ಈಗಾಗಲೇ ಇಮೇಲ್ ಮಾಡಲಾಗಿದೆ.",
   "notice.emailNotConfigured":
     "ಇಮೇಲ್ ಕಳುಹಿಸುವಿಕೆ ಇನ್ನೂ ಸಂರಚಿಸಲಾಗಿಲ್ಲ. backend/.env ಗೆ SMTP ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಸೇರಿಸಿ ಮತ್ತು API ಮರುಪ್ರಾರಂಭಿಸಿ.",
+  "notice.emailOpeningClient":
+    "ಇಮೇಲ್ ಕಳುಹಿಸುವಿಕೆ ಸಂರಚಿಸಲಾಗಿಲ್ಲ, ಆದ್ದರಿಂದ ದೂರನ್ನು ತುಂಬಿಸಿ ನಿಮ್ಮ ಇಮೇಲ್ ಆಪ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ. ಅಲ್ಲಿಂದಲೇ {authority} ಗೆ ಕಳುಹಿಸಿ.",
   "notice.emailFailed": "ಇಮೇಲ್ ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ: {detail}",
   "notice.emailOffline": "ಇಮೇಲ್ ಕಳುಹಿಸಲು ಲೈವ್ API ಬೇಕು.",
   "remark.localOffline":
@@ -707,6 +711,8 @@ const hi: Dictionary = {
   "notice.emailAlready": "यह शिकायत पहले ही ईमेल की जा चुकी है।",
   "notice.emailNotConfigured":
     "ईमेल डिस्पैच अभी कॉन्फ़िगर नहीं है। backend/.env में SMTP सेटिंग्स जोड़ें और API रीस्टार्ट करें।",
+  "notice.emailOpeningClient":
+    "ईमेल डिस्पैच कॉन्फ़िगर नहीं है, इसलिए आपका ईमेल ऐप शिकायत के साथ पहले से भरा हुआ खुल रहा है। वहीं से {authority} को भेजें।",
   "notice.emailFailed": "ईमेल नहीं भेजा जा सका: {detail}",
   "notice.emailOffline": "ईमेल भेजने के लिए लाइव API चाहिए।",
   "remark.localOffline":

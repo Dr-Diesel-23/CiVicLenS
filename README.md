@@ -30,8 +30,8 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
   authority acknowledges, starts, or resolves one of your reports.
 - **Email dispatch (dormant until configured)** — the server can email a complaint,
   including the attached report photo, to the department's grievance inbox over SMTP,
-  and records whether/when it was sent. Disabled by default; the button explains what
-  is missing instead of pretending to send.
+  and records whether/when it was sent. Disabled by default; when SMTP is missing the
+  button opens the citizen's own email app with the complaint pre-filled (mailto fallback).
 - **Authority console** — department-scoped queue with open/overdue counts, SLA
   badges, inline remarks, and real status updates.
 - **Admin portal** — a separate `admin` role signs in with the admin access code and
@@ -187,8 +187,8 @@ the API returns an error instead of silently pretending the code was sent.
 | Role | How to sign in | What it unlocks |
 |---|---|---|
 | Citizen | **Sign in → Citizen**, mobile number, enter the OTP (new numbers also ask for a name) | My reports, report ownership |
-| Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH`, mobile number, OTP | Department queue, SLA/overdue view, status updates |
-| Admin | **Sign in → 🛡️ Admin**, code `CIVIC-ADMIN`, mobile number, OTP | Admin portal: stats, all reports, report deletion, user management |
+| Authority | **Sign in → Authority**, pick a department, code from `AUTHORITY_ACCESS_CODE` in `backend/.env`, mobile number, OTP | Department queue, SLA/overdue view, status updates |
+| Admin | **Sign in → 🛡️ Admin**, code from `ADMIN_ACCESS_CODE` in `backend/.env`, mobile number, OTP | Admin portal: stats, all reports, report deletion, user management |
 
 The authority and admin codes are configurable with `AUTHORITY_ACCESS_CODE` and
 `ADMIN_ACCESS_CODE`. They are **not shown in the UI** — share them only with
@@ -243,11 +243,11 @@ Backend `.env` (see `backend/.env.example`):
 | `MEDIA_DIR` | `media` | Upload directory |
 | `MAX_UPLOAD_BYTES` | `8388608` | 8 MB image limit |
 | `SEED_DEMO` | `true` | Insert demo reports on first boot |
-| `AUTHORITY_ACCESS_CODE` | `CIVIC-AUTH` | Shared code required for authority sign-in |
-| `ADMIN_ACCESS_CODE` | `CIVIC-ADMIN` | Shared code required for admin sign-in (change before deploying) |
+| `AUTHORITY_ACCESS_CODE` | `CIVIC-AUTH` | Shared code required for authority sign-in (override in `.env` before deploying) |
+| `ADMIN_ACCESS_CODE` | `CIVIC-ADMIN` | Shared code required for admin sign-in (override in `.env` before deploying) |
 | `ALLOW_LEGACY_LOGIN` | `false` | Re-enable the old passwordless `/api/auth/login` endpoint |
 | `AUTH_TOKEN_TTL_DAYS` | `30` | Demo bearer-token lifetime |
-| `AUTH_SECRET` | `change-this-demo-secret` | HMAC secret for tokens and OTP hashes — change before deploying |
+| `AUTH_SECRET` | `civiclens-dev-secret-change-me` | HMAC secret for tokens and OTP hashes - set a random value in `.env` (e.g. `secrets.token_urlsafe(48)`) before deploying |
 | `OTP_DELIVERY` | `console` | `console` (log/show code) or `fast2sms` / `twilio` (real SMS) |
 | `OTP_DEBUG_RETURN` | `true` | Return the code to the browser in non-production console mode |
 | `OTP_TTL_SECONDS` | `300` | OTP validity |
@@ -380,8 +380,9 @@ X settings empty unless you deliberately want to revive that endpoint.
 
 The server can send a formal complaint email to the owning department's grievance
 inbox, with the sanitized report photo attached when it is stored locally. It is **off
-until SMTP is configured**; by default the buttons simply report that email dispatch is
-not configured.
+until SMTP is configured**; by default the button falls back to a `mailto:` link that
+opens the citizen's own email app with the complaint pre-filled (the server sends
+nothing in that mode).
 
 1. Fill in `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` in
    `backend/.env` (an app password works for Gmail; a transactional provider is better
@@ -403,13 +404,17 @@ not configured.
    `email_dispatch: true`.
 
 The Email button (available on a report and from the authority console) calls
-`POST /api/reports/{id}/dispatch-email`, which returns `{sent, reason, detail}`. A
-report can be emailed once: `sent: true` sets `email_sent` / `email_sent_at`, and later
-calls return `reason: already_sent`. If SMTP is missing the reason is
-`email_not_configured`; if the department has no address it is `no_department_email`.
-The email includes tracking number, department, category, locality/ward, status,
-coordinates with a map link, address, description, and AI classification, with
-`Reply-To` set to `SMTP_FROM`. There is no `mailto:` fallback yet.
+`POST /api/reports/{id}/dispatch-email`, which returns `{sent, reason, detail, mailto}`.
+A report can be emailed once: `sent: true` sets `email_sent` / `email_sent_at`, and
+later calls return `reason: already_sent`. If SMTP is missing the reason is
+`email_not_configured` and the response also carries a `mailto:` link addressed to the
+department inbox, with the subject and body pre-filled from the complaint (the public
+endpoint masks the reporter name in that body). The UI opens this link in the citizen's
+email app, so the citizen sends the mail themselves; nothing is sent by the server and
+`email_sent` stays false. If the department has no address the reason is
+`no_department_email`. The SMTP email includes tracking number, department, category,
+locality/ward, status, coordinates with a map link, address, description, and AI
+classification, with `Reply-To` set to `SMTP_FROM`.
 
 ### Sentry
 
@@ -453,7 +458,7 @@ Both are no-ops when unconfigured, and analytics failures never block the app.
 | `GET` | `/api/reports/{id}` | Single report |
 | `PATCH` | `/api/reports/{id}/status` | Authority-only: set/advance status within your department |
 | `PATCH` | `/api/reports/{id}/actions` | Mark X tag / portal submission |
-| `POST` | `/api/reports/{id}/dispatch-email` | Email the complaint to the department inbox (SMTP); returns `{sent, reason, detail}` |
+| `POST` | `/api/reports/{id}/dispatch-email` | Email the complaint to the department inbox (SMTP); returns `{sent, reason, detail, mailto}` (`mailto` is the fallback link when SMTP is not configured) |
 | `POST` | `/api/reports/{id}/tweet` | Legacy direct X posting (dormant; UI redirects to X's compose page instead) |
 | `POST` | `/api/classify` | Multipart image and/or text → structured suggestion |
 | `GET` | `/api/admin/stats` | Admin: totals, reports by status/department, emailed count, users by role |
@@ -507,8 +512,7 @@ npm run build
 
 ## Roadmap
 
-- Verify real department grievance inboxes and enable SMTP email dispatch in production;
-  add a `mailto:` fallback when SMTP is not configured.
+- Verify real department grievance inboxes and enable SMTP email dispatch in production.
 - Real authority portal integration (only where official APIs exist; no scraping bots) and
   production SMS/email OTP delivery.
 - Object storage (S3/R2/MinIO) with presigned uploads and image moderation.

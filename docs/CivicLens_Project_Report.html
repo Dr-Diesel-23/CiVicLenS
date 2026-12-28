@@ -176,7 +176,7 @@
   <div class="page-head"><span><strong>CivicLens</strong> · Project Report</span><span>Abstract</span></div>
   <h1 style="margin-top:4mm">Abstract</h1>
   <p class="lead">Bengaluru residents routinely face civic problems such as potholes, garbage accumulation, water supply failures, power cuts, non-working streetlights, traffic-signal faults, and waterlogging. Reporting these issues is fragmented: citizens must identify the correct agency, provide a usable location, and follow up through different portals or social media. The result is misrouted complaints, duplicate reports, weak evidence, and poor accountability.</p>
-  <p><b>CivicLens</b> is a full-stack civic grievance platform that unifies reporting, classification, department routing, and resolution tracking in one workflow. A citizen can attach a photo, describe the issue, drop a pin on an OpenStreetMap-based map, and submit a complaint. The backend suggests a category, severity, and formal complaint draft; resolves the pin to its BBMP ward from bundled ward polygons; maps the issue to BBMP, BESCOM, BWSSB, or BTP; flags nearby duplicates; and records a service-level target. Department officers receive a scoped queue and can acknowledge, start work, add remarks, and resolve complaints. Citizens can track progress, share the complaint to X through X’s own compose page, optionally connect Telegram or browser push alerts, and use the interface in English, Kannada, or Hindi. An administrator signs in with a separate access code and gets a portal to search, filter, and delete reports (with their photos) and to manage user accounts; complaint email dispatch to department inboxes is implemented but dormant until SMTP credentials and verified addresses are configured.</p>
+  <p><b>CivicLens</b> is a full-stack civic grievance platform that unifies reporting, classification, department routing, and resolution tracking in one workflow. A citizen can attach a photo, describe the issue, drop a pin on an OpenStreetMap-based map, and submit a complaint. The backend suggests a category, severity, and formal complaint draft; resolves the pin to its BBMP ward from bundled ward polygons; maps the issue to BBMP, BESCOM, BWSSB, or BTP; flags nearby duplicates; and records a service-level target. Department officers receive a scoped queue and can acknowledge, start work, add remarks, and resolve complaints. Citizens can track progress, share the complaint to X through X’s own compose page, optionally connect Telegram or browser push alerts, and use the interface in English, Kannada, or Hindi. An administrator signs in with a separate access code and gets a portal to search, filter, and delete reports (with their photos) and to manage user accounts; complaint email dispatch to department inboxes is implemented but dormant until SMTP credentials and verified addresses are configured, and without SMTP the button falls back to a pre-filled <span class="small">mailto:</span> link in the citizen's own email app.</p>
   <p>The system is implemented with Next.js 16 and React 19 on the frontend, FastAPI and SQLAlchemy on the backend, and PostgreSQL 16 for persistence. The classifier is provider-independent: it can use an OpenAI-compatible vision model when a key is configured, and otherwise falls back to a deterministic, evidence-based keyword classifier. The fallback deliberately exposes its matched keywords and reports a modest confidence score instead of presenting a misleading high-confidence prediction. Reverse geocoding uses OpenStreetMap Nominatim through a cached, rate-limited server proxy, with the map address preferred over coarse centroid guessing, and ward lookup uses 200 BBMP ward polygons to place a pin in the correct ward rather than a nearest-centroid guess.</p>
   <p>Authentication is passwordless and mobile-number based, with citizen, authority, and admin roles separated by shared role codes that are checked on the server. One-time codes are hashed with PBKDF2-HMAC-SHA256, rate-limited, and delivered through a console adapter in the current demo, with Fast2SMS and Twilio adapters available but disabled until credentials are configured. The API is covered by 32 automated tests, including classification, OTP, role-based access, ward lookup, email dispatch, admin moderation, duplicate detection, SLA, and integration-status behaviour. The resulting prototype demonstrates a practical, privacy-conscious, and extensible architecture for citizen–government issue reporting.</p>
   <p><b>Keywords:</b> civic technology, grievance redressal, AI classification, geospatial reporting, ward polygons, multilingual interface, FastAPI, Next.js, PostgreSQL, OpenStreetMap, service-level agreement, Bengaluru.</p>
@@ -321,7 +321,7 @@
   <ul>
     <li>Ward lookup uses bundled 200 BBMP ward polygons; the locality label still comes from OpenStreetMap fields, and the nearest-locality fallback is approximate.</li>
     <li>The current demo uses console OTP delivery; real SMS adapters remain disabled until provider credentials are configured.</li>
-    <li>Email dispatch is dormant: the configured grievance addresses are placeholders that must be verified, and SMTP credentials are required before any mail is sent.</li>
+    <li>Email dispatch is dormant: the configured grievance addresses are placeholders that must be verified, and SMTP credentials are required before any mail is sent; without SMTP the UI opens a pre-filled <span class="small">mailto:</span> link in the citizen’s own email app.</li>
     <li>Authority and admin accounts use shared access codes rather than government SSO, and admin deletions are not yet audit-logged.</li>
     <li>The keyword classifier is a triage aid, not final adjudication; duplicate detection is proximity- and category-based, without image matching.</li>
     <li>Uploads are stored on local disk in development; notifications, X, and email integrations are optional and configuration-gated.</li>
@@ -393,7 +393,7 @@
     <tr><td>FR-09</td><td>Offline fallback</td><td>If API unreachable, UI reads/writes the local demo cache.</td></tr>
     <tr><td>FR-10</td><td>OTP auth</td><td>Name only for new numbers; codes expire and are rate-limited.</td></tr>
   </table>
-  <p class="small"><b>FR-11 Ward lookup:</b> a pin inside BBMP limits resolves to ward number/name/zone from bundled polygons; outside points return 404 and fall back to locality. <b>FR-12 Multilingual UI:</b> English, Kannada, and Hindi text, with the choice persisted in the browser. <b>FR-13 Email dispatch:</b> when SMTP and a department inbox are configured, a report is emailed once with its photo attached; otherwise the API returns a clear reason. <b>FR-14 Admin moderation:</b> only admins can view all reports/users and delete reports (photo removed) or non-admin users; mass deletion requires confirmation.</p>
+  <p class="small"><b>FR-11 Ward lookup:</b> a pin inside BBMP limits resolves to ward number/name/zone from bundled polygons; outside points return 404 and fall back to locality. <b>FR-12 Multilingual UI:</b> English, Kannada, and Hindi text, with the choice persisted in the browser. <b>FR-13 Email dispatch:</b> when SMTP and a department inbox are configured, a report is emailed once with its photo attached; otherwise the API returns a clear reason and, without SMTP, a <span class="small">mailto</span> fallback link. <b>FR-14 Admin moderation:</b> only admins can view all reports/users and delete reports (photo removed) or non-admin users; mass deletion requires confirmation.</p>
 
   <h3>3.3 Non-functional requirements</h3>
   <table class="dense">
@@ -560,7 +560,7 @@
     <tr><td><span class="small">PATCH /api/reports/{id}/status</span></td><td>Advance status</td><td>Authority only; department-scoped; event and alerts.</td></tr>
     <tr><td><span class="small">PATCH /api/reports/{id}/actions</span></td><td>Record outreach</td><td>Marks tagging/portal submission with remarks.</td></tr>
     <tr><td><span class="small">GET /api/geo/reverse, /ward</span></td><td>Geo lookup</td><td>Cached reverse geocode; BBMP ward from bundled polygons.</td></tr>
-    <tr><td><span class="small">POST /api/reports/{id}/dispatch-email</span></td><td>Email complaint</td><td>SMTP email to department; returns sent/reason/detail.</td></tr>
+    <tr><td><span class="small">POST /api/reports/{id}/dispatch-email</span></td><td>Email complaint</td><td>SMTP email; returns sent/reason/detail and a <span class="small">mailto</span> fallback when unset.</td></tr>
     <tr><td><span class="small">POST /api/reports/{id}/tweet</span></td><td>Legacy X post</td><td>Dormant; UI opens x.com/intent/post instead.</td></tr>
     <tr><td><span class="small">Telegram / push endpoints</span></td><td>Alerts</td><td>Status, link/unlink, subscribe, test push.</td></tr>
     <tr><td><span class="small">/api/admin/*</span></td><td>Admin portal</td><td>Admin-only stats, filtered reports, bulk delete, users.</td></tr>
@@ -673,13 +673,13 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
     <tr><td>Telegram</td><td>Citizen links via one-time code; status changes send a bot message (polling or webhook).</td></tr>
     <tr><td>Web Push</td><td>VAPID keys; subscription stored, status changes pushed; test push endpoint.</td></tr>
     <tr><td>X / Twitter</td><td>“Post on X” opens <span class="small">x.com/intent/post?text=…</span> pre-filled; the citizen posts. Direct server posting is dormant.</td></tr>
-    <tr><td>Email dispatch</td><td>With SMTP and a department address, sends the complaint with photo once, recording <span class="small">email_sent</span>/<span class="small">email_sent_at</span>; otherwise returns a reason (e.g. <span class="small">email_not_configured</span>).</td></tr>
+    <tr><td>Email dispatch</td><td>With SMTP and a department address, sends the complaint with photo once, recording <span class="small">email_sent</span>/<span class="small">email_sent_at</span>; otherwise returns a reason (<span class="small">email_not_configured</span>, <span class="small">already_sent</span>) plus, without SMTP, a pre-filled <span class="small">mailto:</span> link for the citizen's own email app.</td></tr>
     <tr><td>Sentry / analytics</td><td>Optional error monitoring and privacy-friendly analytics; no-ops without keys.</td></tr>
     <tr><td>Offline cache</td><td>Reports cached in localStorage and read/written when the API is unreachable, preserving the demo.</td></tr>
   </table>
 
   <h3>5.10 Security summary</h3>
-  <p>Secrets stay in <span class="small">backend/.env</span> (git-ignored); CORS is restricted to configured origins and uploads are type- and size-checked. Authority actions require role and department checks, and every admin endpoint requires the admin role (admins see unmasked names; public listings mask them). OTPs are hashed and rate-limited, and Sentry is set not to send default PII. Shared codes, the demo <span class="small">AUTH_SECRET</span>, and placeholder grievance addresses must be changed before deployment; production hardening, audit retention, and compliance remain future work.</p>
+  <p>Secrets stay in <span class="small">backend/.env</span> (git-ignored); CORS is restricted to configured origins and uploads are type- and size-checked. Authority actions require role and department checks, and every admin endpoint requires the admin role (admins see unmasked names; public listings mask them). OTPs are hashed and rate-limited, and Sentry is set not to send default PII. Shared codes, the demo <span class="small">AUTH_SECRET</span>, and placeholder grievance addresses must be changed before deployment. The public <span class="small">mailto:</span> fallback masks reporter names, and only the configured grievance inbox is disclosed; production hardening, audit retention, and compliance remain future work.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">17</span></div>
 </section>
@@ -722,7 +722,7 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
     <tr><td>T-17</td><td>OTP wrong code / resend limit</td><td>Wrong code rejected; resend rate limit enforced.</td></tr>
     <tr><td>T-18</td><td>New vs returning; phone validation</td><td>Name only for new numbers; fake numbers rejected.</td></tr>
     <tr><td>T-19</td><td>Ward lookup and report ward validation</td><td>Known pin → ward; bad ward/outside rejected.</td></tr>
-    <tr><td>T-20</td><td>Email dispatch dormant / configured</td><td>No SMTP: email_not_configured; configured: once.</td></tr>
+    <tr><td>T-20</td><td>Email dispatch dormant / configured</td><td>No SMTP: email_not_configured + mailto; configured: once.</td></tr>
     <tr><td>T-21</td><td>Admin role isolation</td><td>Code → no-dept admin; others 403; admins/self safe.</td></tr>
     <tr><td>T-22</td><td>Admin deletion and user management</td><td>Delete removes photo; bulk needs confirm; user delete unlinks.</td></tr>
   </table>
@@ -746,8 +746,8 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
     <tr><td>Returning number</td><td>Name field hidden; stored name reused.</td></tr>
     <tr><td>Invalid mobile numbers</td><td>Rejected with a clear validation message.</td></tr>
     <tr><td>Pin inside BBMP limits</td><td>Ward resolved; outside limits 404 with locality fallback.</td></tr>
-    <tr><td>Admin sign-in</td><td>Admin tab + <b>CIVIC-ADMIN</b> → portal with stats and unmasked names.</td></tr>
-    <tr><td>Email button without SMTP</td><td>Not-configured notice; API returns <span class="small">email_not_configured</span>.</td></tr>
+    <tr><td>Admin sign-in</td><td>Admin tab + admin code from <span class="small">backend/.env</span> → portal with stats and unmasked names.</td></tr>
+    <tr><td>Email button without SMTP</td><td>Opens the email app with the complaint pre-filled; API returns <span class="small">email_not_configured</span> plus a <span class="small">mailto</span> link.</td></tr>
     <tr><td>Language switch</td><td>Labels switch EN/KN/HI immediately; choice persists on reload.</td></tr>
     <tr><td>Post on X</td><td>Opens <span class="small">x.com/intent/post</span> pre-filled; nothing posted server-side.</td></tr>
   </table>
@@ -798,7 +798,7 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <p>The second lesson is that <b>integration boundaries matter</b>. Nominatim, AI, SMS, SMTP, Telegram, push, and X have different availability and cost profiles; isolating each behind an adapter and capability flag let the prototype run with zero paid keys. For X, CivicLens hands the complaint to X’s own compose page rather than posting for the citizen.</p>
 
   <h3>7.4 Limitations</h3>
-  <p>Ward lookup now uses bundled BBMP ward polygons, but production SMS, government SSO, and object storage are still absent. Email dispatch is dormant until SMTP is set and the placeholder grievance addresses are verified, with no <span class="small">mailto:</span> fallback. Admin accounts share a code and deletions are not audit-logged. Duplicate detection is distance-based, not image-based, and the keyword classifier is a triage aid, not human review. Each limitation has a clear extension path in Section 8.2.</p>
+  <p>Ward lookup now uses bundled BBMP ward polygons, but production SMS, government SSO, and object storage are still absent. Email dispatch is dormant until SMTP is set and placeholder grievance addresses are verified; without SMTP, a pre-filled <span class="small">mailto:</span> fallback opens in the citizen's email app and does not mark the report emailed. Admin accounts share a code and deletions are not audit-logged. Duplicate detection is distance-based, not image-based, and the keyword classifier is a triage aid, not human review. Each limitation has an extension path in Section 8.2.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">20</span></div>
 </section>
@@ -814,7 +814,7 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
 
   <h3>8.2 Future scope</h3>
   <ol>
-    <li><b>Verified email dispatch:</b> replace the placeholder grievance inboxes with verified department addresses, enable SMTP, and add a <span class="small">mailto:</span> fallback for when SMTP is not configured.</li>
+    <li><b>Verified email dispatch:</b> replace the placeholder grievance inboxes with verified department addresses and enable SMTP.</li>
     <li><b>Production AI evaluation:</b> benchmark vision models on a labelled Bengaluru dataset; calibrate confidence and measure precision/recall per category, with language-aware classification.</li>
     <li><b>Image-based duplicate detection:</b> add perceptual hashing or embedding similarity alongside distance and category.</li>
     <li><b>Live SMS and government SSO:</b> enable Fast2SMS/Twilio in production and integrate official authority identity where available instead of shared access codes.</li>
@@ -905,7 +905,7 @@ cd frontend &amp;&amp; npm run dev</div>
     <tr><td><span class="small">TELEGRAM_BOT_TOKEN</span></td><td>Optional bot token from @BotFather.</td></tr>
     <tr><td><span class="small">VAPID_PUBLIC_KEY, _PRIVATE_KEY_B64</span></td><td>Generated locally for Web Push.</td></tr>
     <tr><td><span class="small">X_API_KEY, _SECRET, _ACCESS_TOKEN*</span></td><td>Legacy direct posting; dormant, not needed for the X link.</td></tr>
-    <tr><td><span class="small">SMTP_HOST, SMTP_*</span></td><td>Host/port/user/password/from; blank = dormant.</td></tr>
+    <tr><td><span class="small">SMTP_HOST, SMTP_*</span></td><td>Host/port/user/password/from; blank = dormant (UI uses <span class="small">mailto</span>).</td></tr>
     <tr><td><span class="small">DEPARTMENT_GRIEVANCE_EMAILS</span></td><td>Optional JSON map overriding placeholder department inboxes.</td></tr>
     <tr><td><span class="small">SENTRY_DSN</span></td><td>Optional API error monitoring.</td></tr>
   </table>
@@ -924,8 +924,8 @@ cd frontend &amp;&amp; npm run dev</div>
   <table>
     <tr><th style="width:25%">Role</th><th style="width:30%">Name / phone</th><th>Notes</th></tr>
     <tr><td>Citizen</td><td>Demo Citizen · 9876501111</td><td>OTP shown in the console/demo dialog.</td></tr>
-    <tr><td>BBMP authority</td><td>Inspector Rao · 9876502222</td><td>Authority code <b>CIVIC-AUTH</b> and department BBMP.</td></tr>
-    <tr><td>Admin</td><td>CivicLens Admin · 9876503333</td><td>Admin code <b>CIVIC-ADMIN</b>; any new number creates an admin.</td></tr>
+    <tr><td>BBMP authority</td><td>Inspector Rao · 9876502222</td><td>Code from <span class="small">backend/.env</span>; department BBMP.</td></tr>
+    <tr><td>Admin</td><td>CivicLens Admin · 9876503333</td><td>Code from <span class="small">backend/.env</span>; any new number creates an admin.</td></tr>
   </table>
 
   <h3>B.2 Classification response (illustrative)</h3>
@@ -952,7 +952,7 @@ cd frontend &amp;&amp; npm run dev</div>
     <tr><td><span class="small">PATCH /api/reports/{id}/actions</span></td><td>Authority</td><td>Record portal/X outreach.</td></tr>
     <tr><td><span class="small">GET /api/geo/reverse</span></td><td>Public</td><td>Cached reverse geocoding.</td></tr>
     <tr><td><span class="small">GET /api/geo/ward</span></td><td>Public</td><td>BBMP ward lookup from bundled polygons.</td></tr>
-    <tr><td><span class="small">POST /api/reports/{id}/dispatch-email</span></td><td>Public</td><td>Email complaint to department inbox (SMTP).</td></tr>
+    <tr><td><span class="small">POST /api/reports/{id}/dispatch-email</span></td><td>Public</td><td>SMTP email; <span class="small">mailto</span> fallback when unset.</td></tr>
     <tr><td><span class="small">POST /api/reports/{id}/tweet</span></td><td>Bearer</td><td>Legacy direct X post (dormant).</td></tr>
     <tr><td><span class="small">Telegram / push routes</span></td><td>Bearer</td><td>Link, subscribe, test, unlink.</td></tr>
     <tr><td><span class="small">/api/admin/*</span></td><td>Admin</td><td>Stats, reports, single/bulk delete, users.</td></tr>
