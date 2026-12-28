@@ -12,22 +12,38 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
 - **Photo-first reporting** — camera capture or file upload, with image preview.
 - **AI classification + complaint drafting** — category, severity, confidence,
   department, and a ready-to-send description. Works with any OpenAI-compatible
-  vision model; falls back to a deterministic keyword classifier when no key is set.
+  vision model; falls back to a deterministic, evidence-based keyword classifier when
+  no key is set. Keyword results show the matched words and a modest confidence.
 - **Department routing** — every category maps to an authority with an X handle,
-  helpline, and official portal.
-- **Demo auth & My reports** — sign in with a name and phone number (no OTP in this
-  prototype), keep reports under your account, and filter to your own history.
+  helpline, and official portal. Waterlogging is its own BBMP category, separate from
+  traffic signals (BTP).
+- **OTP auth & My reports** — passwordless mobile-number sign-in with a one-time code
+  (console demo mode by default; Fast2SMS/Twilio adapters are wired but dormant). Keep
+  reports under your account and filter to your own history.
+- **Multilingual UI** — English, ಕನ್ನಡ (Kannada), and हिंदी (Hindi) with a language
+  switcher; the choice is remembered in the browser.
 - **Map & location** — drop or drag a pin on an OpenStreetMap picker, attach GPS
-  coordinates, auto-detect the nearest covered ward, and resolve a human-readable street
-  address through a cached Nominatim proxy.
+  coordinates, resolve the **exact BBMP ward** from bundled ward polygons (200 wards),
+  and resolve a human-readable street address and locality through a cached Nominatim
+  proxy. The address-derived locality is preferred over the nearest-locality fallback.
 - **Status alerts** — connect a Telegram bot or enable Web Push to get a message when an
   authority acknowledges, starts, or resolves one of your reports.
+- **Email dispatch (dormant until configured)** — the server can email a complaint,
+  including the attached report photo, to the department's grievance inbox over SMTP,
+  and records whether/when it was sent. Disabled by default; the button explains what
+  is missing instead of pretending to send.
 - **Authority console** — department-scoped queue with open/overdue counts, SLA
   badges, inline remarks, and real status updates.
+- **Admin portal** — a separate `admin` role signs in with the admin access code and
+  gets a console with dashboard stats, full-text search and filters over every report
+  (with unmasked reporter names), single/bulk/by-status/delete-all report deletion
+  (photos removed from disk too), and user management for non-admin accounts.
 - **Tracking** — searchable report list, status flow
   (`Submitted → Acknowledged → In Progress → Resolved`), audit events, and
-  one-tap "tag on X / open portal" actions. With X API keys configured, the app can also
-  post the complaint directly from the server, with the intent link as a fallback.
+  one-tap "Post on X" / "open portal" actions. "Post on X" opens X's compose page
+  (`x.com/intent/post`) pre-filled with the complaint so the citizen posts from their
+  own account; CivicLens does not post to X directly. The legacy server-side posting
+  endpoint is dormant and unused by the UI.
 - **Observability** — optional Sentry error monitoring (API + Next.js) and privacy-friendly
   PostHog/Plausible product analytics, all disabled unless keys are present.
 - **Duplicate detection** — flags an existing open report of the same category within
@@ -50,10 +66,12 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
 
 ```
 frontend/             Next.js app
-  app/                Pages (reporter, tracker, authority console)
-  components/         Map picker, report cards, auth dialog, authority queue, alerts panel
+  app/                Pages (reporter, tracker, authority console, admin console)
+  components/         Map picker, report cards, auth dialog, authority queue,
+                      AdminConsole, LanguageSwitcher, alerts panel
   lib/api.ts          Typed FastAPI client
   lib/analytics.ts    PostHog + optional Plausible wrapper (no-op without keys)
+  lib/i18n.tsx        EN / ಕನ್ನಡ / हिंदी dictionaries and language provider
   lib/push.ts         Web Push subscription helpers
   lib/session.ts      Auth token + user storage
   lib/grievances.ts   Domain types, localStorage cache, API mapping
@@ -61,13 +79,16 @@ frontend/             Next.js app
   instrumentation*.ts Sentry + analytics client/server startup
   public/sw.js        Service worker for Web Push notifications
 backend/app/          FastAPI application
-  routers/            meta, auth, reports, classify, geo, alerts, social
-  services/           classifier, auth, otp, storage, geo, geocode, telegram, push, X
+  data/               bbmp_wards.geojson (200 BBMP ward polygons, WGS84)
+  routers/            meta, auth, reports, classify, geo, alerts, social, admin
+  services/           classifier, auth, otp, storage, geo, geocode, wards,
+                      email_dispatch, privacy, telegram, push, X
   models.py           SQLAlchemy schema
 backend/tests/        pytest suite (SQLite)
 database/alembic/     Migrations
 database/.pgdata/     Local PostgreSQL data (git-ignored)
 scripts/              Local Postgres, backend, and full-stack runners
+docs/                 Project report (HTML + PDF)
 docker-compose.yml    db + api + web
 ```
 
@@ -167,12 +188,36 @@ the API returns an error instead of silently pretending the code was sent.
 |---|---|---|
 | Citizen | **Sign in → Citizen**, mobile number, enter the OTP (new numbers also ask for a name) | My reports, report ownership |
 | Authority | **Sign in → Authority**, pick a department, code `CIVIC-AUTH`, mobile number, OTP | Department queue, SLA/overdue view, status updates |
+| Admin | **Sign in → 🛡️ Admin**, code `CIVIC-ADMIN`, mobile number, OTP | Admin portal: stats, all reports, report deletion, user management |
 
-The authority code is configurable with `AUTHORITY_ACCESS_CODE`. It is **not shown in
-the UI** — share it only with evaluators/authority users. Citizens never see the
-Authority tab; the API also rejects status changes from non-authority or
-wrong-department accounts. Signed-in reports are attached to the account; anonymous
-reports remain trackable by tracking number.
+The authority and admin codes are configurable with `AUTHORITY_ACCESS_CODE` and
+`ADMIN_ACCESS_CODE`. They are **not shown in the UI** — share them only with
+evaluators/authority/admin users, and change them from the demo defaults before any
+real deployment. A role is resolved server-side from the code plus department; a
+department id alone can never elevate an account. Citizens never see the Authority or
+Admin tabs; the API rejects status changes from non-authority or wrong-department
+accounts and rejects every `/api/admin/*` call from non-admin accounts. Admin accounts
+have no department. Signed-in reports are attached to the account; anonymous reports
+remain trackable by tracking number.
+
+### Admin portal
+
+Sign in through the **🛡️ Admin** tab (any mobile number + `ADMIN_ACCESS_CODE` + OTP) and
+an **🛡️ Admin** tab appears next to the normal tabs:
+
+- **Overview** — total reports, counts by status and department, emailed reports, users
+  by role, departments, categories.
+- **Reports** — search (tracking number, locality, ward, reporter, description), filter
+  by status / department / emailed, and see reporter names and photos without masking.
+  Delete a single report (its uploaded photo is removed from disk), delete selected
+  reports, delete every report with a given status, or delete all reports. Every
+  selection/bulk delete asks for confirmation.
+- **Users** — search/filter by role, see each account's report count, and delete
+  citizen/authority accounts. Their reports are kept but unlinked from the account and
+  their push subscriptions are removed. You cannot delete your own account or another
+  admin account.
+
+Deletion is permanent. There is no audit log for admin deletions yet (see Roadmap).
 
 ## Configuration
 
@@ -199,6 +244,7 @@ Backend `.env` (see `backend/.env.example`):
 | `MAX_UPLOAD_BYTES` | `8388608` | 8 MB image limit |
 | `SEED_DEMO` | `true` | Insert demo reports on first boot |
 | `AUTHORITY_ACCESS_CODE` | `CIVIC-AUTH` | Shared code required for authority sign-in |
+| `ADMIN_ACCESS_CODE` | `CIVIC-ADMIN` | Shared code required for admin sign-in (change before deploying) |
 | `ALLOW_LEGACY_LOGIN` | `false` | Re-enable the old passwordless `/api/auth/login` endpoint |
 | `AUTH_TOKEN_TTL_DAYS` | `30` | Demo bearer-token lifetime |
 | `AUTH_SECRET` | `change-this-demo-secret` | HMAC secret for tokens and OTP hashes — change before deploying |
@@ -230,11 +276,22 @@ Backend `.env` (see `backend/.env.example`):
 | `VAPID_PUBLIC_KEY` | unset | Web Push public key |
 | `VAPID_PRIVATE_KEY_B64` | unset | Base64 PEM of the Web Push private key |
 | `VAPID_SUBJECT` | `mailto:civiclens@example.com` | VAPID contact |
-| `X_API_KEY` | unset | X OAuth 1.0a consumer key |
+| `X_API_KEY` | unset | X OAuth 1.0a consumer key (legacy direct posting; dormant) |
 | `X_API_SECRET` | unset | X OAuth 1.0a consumer secret |
 | `X_ACCESS_TOKEN` | unset | X user access token (write permission) |
 | `X_ACCESS_TOKEN_SECRET` | unset | X user access token secret |
+| `SMTP_HOST` | unset | SMTP server host; setting it (with the fields below) enables email dispatch |
+| `SMTP_PORT` | `587` | SMTP port (`starttls` is used) |
+| `SMTP_USERNAME` | unset | SMTP login |
+| `SMTP_PASSWORD` | unset | SMTP password / app password |
+| `SMTP_FROM` | unset | From address for complaint emails |
+| `SMTP_FROM_NAME` | `CivicLens` | Display name on complaint emails |
+| `DEPARTMENT_GRIEVANCE_EMAILS` | `config.py` defaults | Optional JSON map overriding per-department grievance inboxes, e.g. `{"bbmp": "comm@bbmp.gov.in"}` |
 | `SENTRY_DSN` | unset | API error monitoring |
+
+The default `department_grievance_emails` map in `backend/app/config.py` contains
+**placeholder** addresses (`grievance@bbmp.gov.in`, etc.). Verify real department
+grievance inboxes before turning on SMTP.
 
 ### Enabling real image classification
 
@@ -292,21 +349,67 @@ stored per user/device in `push_subscriptions`; expired endpoints are pruned
 automatically. Browsers require localhost or HTTPS, and the user must grant notification
 permission.
 
+### BBMP ward lookup
+
+`backend/app/data/bbmp_wards.geojson` bundles 200 BBMP ward polygons (WGS84). When a
+pin is placed, the browser calls `GET /api/geo/ward?lat=&lng=` and the API returns the
+ward number, ward name, zone, assembly constituency, and a suggested locality. The
+report form stores `ward_no` and `ward_name` with the report, and the citizen can
+override the suggested locality. Points outside BBMP limits return 404 and the UI falls
+back to locality-only detection. Set `WARDS_GEOJSON_PATH` to point at a newer
+delimitation file.
+
 ### X / Twitter posting
 
-The default experience is a pre-filled intent link that opens X in a new tab. To allow
-direct posting from CivicLens:
+"Post on X" is a **redirect to X's own compose page**:
 
-1. Create an app at [developer.x.com](https://developer.x.com) with **read and write**
-   permission and OAuth 1.0a user context.
-2. Put `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, and `X_ACCESS_TOKEN_SECRET` in
-   `backend/.env` and restart the API.
-3. Sign in as the reporter and use **Post to X from CivicLens** on the confirmation card.
+```
+https://x.com/intent/post?text=<pre-filled complaint>
+```
 
-The four credentials stay server-side; the browser only calls
-`POST /api/reports/{id}/tweet`. Posting is idempotent per report (the stored post ID is
-returned instead of tweeting twice). X's API requires a paid tier for write access; without
-keys the endpoint returns 503 and the intent link remains available.
+The citizen reviews and posts the complaint from their own X account in a new tab.
+CivicLens does not hold X credentials for the normal flow and does not post on the
+citizen's behalf.
+
+The older direct server-side posting (`POST /api/reports/{id}/tweet`, using
+`X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`) is still in the
+codebase but **dormant and not used by the UI**; without keys it returns 503. Leave the
+X settings empty unless you deliberately want to revive that endpoint.
+
+### Email dispatch (dormant by default)
+
+The server can send a formal complaint email to the owning department's grievance
+inbox, with the sanitized report photo attached when it is stored locally. It is **off
+until SMTP is configured**; by default the buttons simply report that email dispatch is
+not configured.
+
+1. Fill in `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` in
+   `backend/.env` (an app password works for Gmail; a transactional provider is better
+   for production). For example:
+
+   ```env
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USERNAME=your-account@gmail.com
+   SMTP_PASSWORD=your-app-password
+   SMTP_FROM=your-account@gmail.com
+   ```
+
+2. Replace the **placeholder** addresses in `department_grievance_emails` in
+   `backend/app/config.py` with verified grievance inboxes (or override the whole map
+   with a JSON `DEPARTMENT_GRIEVANCE_EMAILS` value in `.env`). `comm@bbmp.gov.in` is
+   used by other civic projects for BBMP but should be verified before use.
+3. Restart the API. `GET /api/health` and `GET /api/meta` then report
+   `email_dispatch: true`.
+
+The Email button (available on a report and from the authority console) calls
+`POST /api/reports/{id}/dispatch-email`, which returns `{sent, reason, detail}`. A
+report can be emailed once: `sent: true` sets `email_sent` / `email_sent_at`, and later
+calls return `reason: already_sent`. If SMTP is missing the reason is
+`email_not_configured`; if the department has no address it is `no_department_email`.
+The email includes tracking number, department, category, locality/ward, status,
+coordinates with a map link, address, description, and AI classification, with
+`Reply-To` set to `SMTP_FROM`. There is no `mailto:` fallback yet.
 
 ### Sentry
 
@@ -330,12 +433,13 @@ Both are no-ops when unconfigured, and analytics failures never block the app.
 |---|---|---|
 | `GET` | `/api/health` | Liveness, classifier mode, live integrations |
 | `GET` | `/api/meta` | Departments, categories, localities, statuses, integrations |
-| `POST` | `/api/auth/otp/request` | Send a code. New numbers require `name`; existing numbers only need `phone`. Authority requests also need `authority_code` + `department_id`. |
+| `POST` | `/api/auth/otp/request` | Send a code. New numbers require `name`; existing numbers only need `phone`. Authority requests also need `authority_code` + `department_id`; admin requests need `admin_code`. |
 | `POST` | `/api/auth/otp/verify` | Verify the one-time code → bearer token |
-| `POST` | `/api/auth/login` | Legacy passwordless sign-in (only when `ALLOW_LEGACY_LOGIN=true`) |
+| `POST` | `/api/auth/login` | Legacy passwordless sign-in (only when `ALLOW_LEGACY_LOGIN=true`; also accepts `authority_code` / `admin_code`) |
 | `GET` | `/api/auth/me` | Current user from `Authorization: Bearer <token>` |
 | `POST` | `/api/auth/logout` | Client-side sign-out acknowledgement |
 | `GET` | `/api/geo/reverse` | Cached Nominatim reverse geocode (`lat`, `lng`) |
+| `GET` | `/api/geo/ward` | Resolve a pin to its BBMP ward (`lat`, `lng`) using bundled polygons |
 | `GET` | `/api/telegram/status` | Telegram link state for the signed-in user |
 | `POST` | `/api/telegram/link` | Create a short-lived Telegram deep-link/code |
 | `DELETE` | `/api/telegram/link` | Disconnect Telegram |
@@ -349,8 +453,15 @@ Both are no-ops when unconfigured, and analytics failures never block the app.
 | `GET` | `/api/reports/{id}` | Single report |
 | `PATCH` | `/api/reports/{id}/status` | Authority-only: set/advance status within your department |
 | `PATCH` | `/api/reports/{id}/actions` | Mark X tag / portal submission |
-| `POST` | `/api/reports/{id}/tweet` | Reporter-only: post to X when credentials are configured |
+| `POST` | `/api/reports/{id}/dispatch-email` | Email the complaint to the department inbox (SMTP); returns `{sent, reason, detail}` |
+| `POST` | `/api/reports/{id}/tweet` | Legacy direct X posting (dormant; UI redirects to X's compose page instead) |
 | `POST` | `/api/classify` | Multipart image and/or text → structured suggestion |
+| `GET` | `/api/admin/stats` | Admin: totals, reports by status/department, emailed count, users by role |
+| `GET` | `/api/admin/reports` | Admin: all reports; filters `status`, `department_id`, `q`, `emailed`, `limit`, `offset` |
+| `DELETE` | `/api/admin/reports/{id}` | Admin: delete one report and its uploaded photo |
+| `POST` | `/api/admin/reports/bulk-delete` | Admin: delete `selected` ids, a `status` bucket, or `all`; bulk scopes require `confirm: true` |
+| `GET` | `/api/admin/users` | Admin: users with report counts; filters `q`, `role` |
+| `DELETE` | `/api/admin/users/{id}` | Admin: delete a citizen/authority account (not self, not admins); reports are unlinked |
 
 Example:
 
@@ -367,13 +478,16 @@ curl -X POST http://localhost:8000/api/reports \
 
 Eight tables: `departments`, `categories`, `reports`, `status_events`, `users`,
 `push_subscriptions`, `geocode_cache`, and `otp_challenges`. `reports` stores the image URL/hash, AI
-suggestion metadata, coordinates, street address, authority remark, optional `user_id`
-owner, action flags, and X post metadata; `status_events` is the audit trail.
-`users` also holds Telegram link state, `push_subscriptions` holds one row per device,
-`geocode_cache` caches Nominatim responses, and `otp_challenges` holds hashed, expiring
-one-time codes. SLA targets are derived per category
-(water/power 24h, traffic 12h, garbage 48h, potholes/streetlight 72h). Migrations live in
-`database/alembic/versions`.
+suggestion metadata, coordinates, street address, BBMP ward fields (`ward_no`,
+`ward_name`), authority remark, optional `user_id` owner, action flags, email dispatch
+state (`email_sent`, `email_sent_at`), and legacy X post metadata; `status_events` is
+the audit trail. `users` holds the role (`citizen`, `authority`, or `admin`),
+department (for authority accounts), and Telegram link state; `push_subscriptions`
+holds one row per device, `geocode_cache` caches Nominatim responses, and
+`otp_challenges` holds hashed, expiring one-time codes together with the requested
+role. SLA targets are derived per category (water/power 24h, traffic/waterlogging 12h,
+garbage 48h, potholes/streetlight 72h). Migrations live in
+`database/alembic/versions`; the latest two add ward fields and email dispatch fields.
 
 ```bash
 cd backend
@@ -384,17 +498,22 @@ cd backend
 
 ```bash
 cd backend
-.venv\Scripts\python.exe -m pytest        # 24 API tests, SQLite
+.venv\Scripts\python.exe -m pytest -q -k "not expired"   # 32 API tests, SQLite (skips the ~5 min expiry test)
 cd ..\frontend
 node .\node_modules\typescript\bin\tsc --noEmit
+node .\node_modules\eslint\bin\eslint.js .
 npm run build
 ```
 
 ## Roadmap
 
-- Real authority integration (email/WhatsApp/portal APIs) and production SMS/email OTP delivery.
+- Verify real department grievance inboxes and enable SMTP email dispatch in production;
+  add a `mailto:` fallback when SMTP is not configured.
+- Real authority portal integration (only where official APIs exist; no scraping bots) and
+  production SMS/email OTP delivery.
 - Object storage (S3/R2/MinIO) with presigned uploads and image moderation.
 - PostGIS spatial index + clustering for duplicates and heatmaps.
 - SLA escalation jobs plus email/WhatsApp notification channels.
-- Kannada/Hindi localisation and offline upload queue.
+- Offline upload queue for photos taken without connectivity.
+- Admin audit log for deletions, rate limiting, and shareable tracking links.
 - Model evaluation harness comparing the VLM against the keyword baseline.

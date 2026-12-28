@@ -176,10 +176,10 @@
   <div class="page-head"><span><strong>CivicLens</strong> · Project Report</span><span>Abstract</span></div>
   <h1 style="margin-top:4mm">Abstract</h1>
   <p class="lead">Bengaluru residents routinely face civic problems such as potholes, garbage accumulation, water supply failures, power cuts, non-working streetlights, traffic-signal faults, and waterlogging. Reporting these issues is fragmented: citizens must identify the correct agency, provide a usable location, and follow up through different portals or social media. The result is misrouted complaints, duplicate reports, weak evidence, and poor accountability.</p>
-  <p><b>CivicLens</b> is a full-stack civic grievance platform that unifies reporting, classification, department routing, and resolution tracking in one workflow. A citizen can attach a photo, describe the issue, drop a pin on an OpenStreetMap-based map, and submit a complaint. The backend suggests a category, severity, and formal complaint draft; maps the issue to BBMP, BESCOM, BWSSB, or BTP; flags nearby duplicates; and records a service-level target. Department officers receive a scoped queue and can acknowledge, start work, add remarks, and resolve complaints. Citizens can track progress and optionally connect Telegram or browser push notifications.</p>
-  <p>The system is implemented with Next.js 16 and React 19 on the frontend, FastAPI and SQLAlchemy on the backend, and PostgreSQL 16 for persistence. The classifier is provider-independent: it can use an OpenAI-compatible vision model when a key is configured, and otherwise falls back to a deterministic, evidence-based keyword classifier. The fallback deliberately exposes its matched keywords and reports a modest confidence score instead of presenting a misleading high-confidence prediction. Reverse geocoding uses OpenStreetMap Nominatim through a cached, rate-limited server proxy, with the map address preferred over coarse centroid guessing.</p>
-  <p>Authentication is passwordless and mobile-number based. One-time codes are hashed with PBKDF2-HMAC-SHA256, rate-limited, and delivered through a console adapter in the current demo, with Fast2SMS and Twilio adapters available but disabled until credentials are configured. The API is covered by 25 automated tests, including classification, OTP, role-based access, duplicate detection, SLA, and integration-status behaviour. The resulting prototype demonstrates a practical, privacy-conscious, and extensible architecture for citizen–government issue reporting.</p>
-  <p><b>Keywords:</b> civic technology, grievance redressal, AI classification, geospatial reporting, FastAPI, Next.js, PostgreSQL, OpenStreetMap, service-level agreement, Bengaluru.</p>
+  <p><b>CivicLens</b> is a full-stack civic grievance platform that unifies reporting, classification, department routing, and resolution tracking in one workflow. A citizen can attach a photo, describe the issue, drop a pin on an OpenStreetMap-based map, and submit a complaint. The backend suggests a category, severity, and formal complaint draft; resolves the pin to its BBMP ward from bundled ward polygons; maps the issue to BBMP, BESCOM, BWSSB, or BTP; flags nearby duplicates; and records a service-level target. Department officers receive a scoped queue and can acknowledge, start work, add remarks, and resolve complaints. Citizens can track progress, share the complaint to X through X’s own compose page, optionally connect Telegram or browser push alerts, and use the interface in English, Kannada, or Hindi. An administrator signs in with a separate access code and gets a portal to search, filter, and delete reports (with their photos) and to manage user accounts; complaint email dispatch to department inboxes is implemented but dormant until SMTP credentials and verified addresses are configured.</p>
+  <p>The system is implemented with Next.js 16 and React 19 on the frontend, FastAPI and SQLAlchemy on the backend, and PostgreSQL 16 for persistence. The classifier is provider-independent: it can use an OpenAI-compatible vision model when a key is configured, and otherwise falls back to a deterministic, evidence-based keyword classifier. The fallback deliberately exposes its matched keywords and reports a modest confidence score instead of presenting a misleading high-confidence prediction. Reverse geocoding uses OpenStreetMap Nominatim through a cached, rate-limited server proxy, with the map address preferred over coarse centroid guessing, and ward lookup uses 200 BBMP ward polygons to place a pin in the correct ward rather than a nearest-centroid guess.</p>
+  <p>Authentication is passwordless and mobile-number based, with citizen, authority, and admin roles separated by shared role codes that are checked on the server. One-time codes are hashed with PBKDF2-HMAC-SHA256, rate-limited, and delivered through a console adapter in the current demo, with Fast2SMS and Twilio adapters available but disabled until credentials are configured. The API is covered by 32 automated tests, including classification, OTP, role-based access, ward lookup, email dispatch, admin moderation, duplicate detection, SLA, and integration-status behaviour. The resulting prototype demonstrates a practical, privacy-conscious, and extensible architecture for citizen–government issue reporting.</p>
+  <p><b>Keywords:</b> civic technology, grievance redressal, AI classification, geospatial reporting, ward polygons, multilingual interface, FastAPI, Next.js, PostgreSQL, OpenStreetMap, service-level agreement, Bengaluru.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">4</span></div>
 </section>
@@ -212,7 +212,7 @@
     <tr class="chapter"><td>5. Implementation</td><td class="dots"></td><td class="right">15</td></tr>
     <tr class="sub"><td>5.1 Frontend implementation</td><td class="dots"></td><td class="right">15</td></tr>
     <tr class="sub"><td>5.2 User experience decisions</td><td class="dots"></td><td class="right">15</td></tr>
-    <tr class="sub"><td>5.3 Map calibration and locality resolution</td><td class="dots"></td><td class="right">15</td></tr>
+    <tr class="sub"><td>5.3 Map calibration, ward lookup, and locality</td><td class="dots"></td><td class="right">15</td></tr>
     <tr class="sub"><td>5.4 Backend implementation</td><td class="dots"></td><td class="right">16</td></tr>
     <tr class="sub"><td>5.5 Classification pipeline</td><td class="dots"></td><td class="right">16</td></tr>
     <tr class="sub"><td>5.6 Department routing and SLA</td><td class="dots"></td><td class="right">16</td></tr>
@@ -249,8 +249,10 @@
     <tr><td>PBKDF2</td><td>Password-Based Key Derivation Function 2</td></tr>
     <tr><td>PWA</td><td>Progressive Web Application</td></tr>
     <tr><td>SLA</td><td>Service-Level Agreement / Target</td></tr>
+    <tr><td>SMTP</td><td>Simple Mail Transfer Protocol</td></tr>
     <tr><td>SPA</td><td>Single-Page Application</td></tr>
     <tr><td>VLM</td><td>Vision–Language Model</td></tr>
+    <tr><td>WGS84</td><td>World Geodetic System 1984 (map coordinate datum)</td></tr>
   </table>
 
   <h2>List of Figures</h2>
@@ -303,29 +305,29 @@
     <li>Provide a single reporting form for photo, description, locality, and map coordinates.</li>
     <li>Suggest a civic category, severity, and formal complaint draft using an optional vision model, with a deterministic fallback.</li>
     <li>Route each category to the correct authority and show its helpline, portal, and X handle.</li>
-    <li>Resolve a pin to a human-readable address and a Bengaluru locality using reverse geocoding, with a clearly labelled fallback.</li>
-    <li>Detect likely duplicates within 250 metres for the same category and open status.</li>
+    <li>Resolve a pin to its BBMP ward (bundled polygons), a readable address, and a locality, with labelled fallbacks.</li>
+    <li>Flag likely duplicates within 250 metres for the same category and open status.</li>
     <li>Track complaints through Submitted → Acknowledged → In Progress → Resolved, with an audit history and SLA target.</li>
     <li>Provide a department-scoped authority console with remarks, status updates, and overdue indicators.</li>
-    <li>Support passwordless OTP authentication, optional Telegram/Web Push alerts, and optional X posting.</li>
-    <li>Remain usable when the API is unavailable by falling back to a local demo cache.</li>
+    <li>Support passwordless OTP with citizen, authority, and admin roles, optional Telegram/Web Push alerts, optional email dispatch to department inboxes, and X sharing through X’s own compose page.</li>
+    <li>Offer English, Kannada, and Hindi interfaces, an admin portal to review and delete reports, photos, and users, and a local offline fallback.</li>
   </ol>
 
   <h3>1.4 Scope</h3>
-  <p><b>In scope:</b> a web application for Bengaluru citizens and four department types; report creation and tracking; AI-assisted or keyword-based classification; map pinning and reverse geocoding; duplicate detection; status workflow; SLA calculation; OTP authentication; authority console; optional notification and social integrations; local development and Docker deployment.</p>
-  <p><b>Out of scope for this iteration:</b> official government single sign-on; direct write access to BBMP/BESCOM/BWSSB/BTP databases; payment or penalty processing; native Android/iOS applications; automatic photographic damage measurement; full legal-grade audit certification; and production-scale GIS boundary management.</p>
+  <p><b>In scope:</b> a web application for Bengaluru citizens and four department types; report creation and tracking; AI-assisted or keyword-based classification; map pinning, reverse geocoding, and BBMP ward lookup; duplicate detection; status workflow; SLA calculation; OTP authentication with citizen, authority, and admin roles; authority console; admin moderation portal; English/Kannada/Hindi interface; optional alerts, X compose sharing, and email dispatch; local and Docker deployment.</p>
+  <p><b>Out of scope for this iteration:</b> official government single sign-on; direct write access to BBMP/BESCOM/BWSSB/BTP databases or automated submission through government portals; direct posting to X on the citizen’s behalf; payment or penalty processing; native Android/iOS applications; automatic photographic damage measurement; full legal-grade audit certification; and production-scale GIS boundary management.</p>
 
   <h3>1.5 Limitations</h3>
   <ul>
-    <li>Ward/locality resolution uses OpenStreetMap suburb and neighbourhood fields, not the official BBMP ward polygon. The nearest-locality fallback is approximate.</li>
-    <li>The current demo uses console OTP delivery. Real SMS adapters exist but remain disabled until provider credentials are configured.</li>
-    <li>The keyword classifier is intentionally simple; it is suitable for triage suggestions, not for final adjudication.</li>
-    <li>Duplicate detection is proximity- and category-based; it does not perform image similarity matching.</li>
-    <li>Uploaded images are stored on local disk in development; production would use object storage.</li>
-    <li>Notification and X integrations require external credentials and are optional.</li>
+    <li>Ward lookup uses bundled 200 BBMP ward polygons; the locality label still comes from OpenStreetMap fields, and the nearest-locality fallback is approximate.</li>
+    <li>The current demo uses console OTP delivery; real SMS adapters remain disabled until provider credentials are configured.</li>
+    <li>Email dispatch is dormant: the configured grievance addresses are placeholders that must be verified, and SMTP credentials are required before any mail is sent.</li>
+    <li>Authority and admin accounts use shared access codes rather than government SSO, and admin deletions are not yet audit-logged.</li>
+    <li>The keyword classifier is a triage aid, not final adjudication; duplicate detection is proximity- and category-based, without image matching.</li>
+    <li>Uploads are stored on local disk in development; notifications, X, and email integrations are optional and configuration-gated.</li>
   </ul>
 
-  <div class="callout"><b>Deliverable.</b> A runnable full-stack prototype with documented APIs, database migrations, seed data, automated tests, and a browser interface covering the citizen and authority workflows.</div>
+  <div class="callout"><b>Deliverable.</b> A runnable full-stack prototype with documented APIs, migrations, seed data, automated tests, and interfaces for the citizen, authority, and admin workflows.</div>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">8</span></div>
 </section>
@@ -354,10 +356,10 @@
   <ul>
     <li><b>Structured intake:</b> category, description, locality, coordinates, photo, and optional name.</li>
     <li><b>Assisted triage:</b> optional vision model; deterministic keyword fallback with visible evidence.</li>
-    <li><b>Location intelligence:</b> Nominatim reverse geocoding through a cached FastAPI proxy; locality derived from the address.</li>
-    <li><b>Routing table:</b> category → department, with helpline, portal, and social handle.</li>
-    <li><b>Accountability:</b> status events, remarks, SLA hours, overdue flags, and optional alerts.</li>
-    <li><b>Graceful degradation:</b> local cache and offline demo mode when the API is unavailable.</li>
+    <li><b>Location intelligence:</b> Nominatim reverse geocoding through a cached FastAPI proxy, locality derived from the address, and BBMP ward resolved from bundled ward polygons.</li>
+    <li><b>Routing table:</b> category → department, with helpline, portal, and social handle; optional SMTP email dispatch to the department’s grievance inbox.</li>
+    <li><b>Accountability:</b> status events, remarks, SLA hours, overdue flags, optional alerts, and an admin portal for moderating reports and users.</li>
+    <li><b>Inclusion and graceful degradation:</b> English, Kannada, and Hindi interface; local cache and offline demo mode when the API is unavailable.</li>
   </ul>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">9</span></div>
@@ -371,35 +373,37 @@
   <h3>3.1 Users and roles</h3>
   <table>
     <tr><th style="width:20%">Role</th><th>Responsibilities and permissions</th></tr>
-    <tr><td>Citizen</td><td>Signs in with mobile + OTP; creates reports; attaches a photo; tracks own reports; links Telegram or Web Push; optionally posts to X.</td></tr>
-    <tr><td>Authority officer</td><td>Signs in with mobile + OTP + shared authority code + department; sees only their department’s queue; updates status and remarks.</td></tr>
-    <tr><td>System / API</td><td>Seeds reference data; validates requests; classifies issues; geocodes; detects duplicates; computes SLA; dispatches alerts.</td></tr>
+    <tr><td>Citizen</td><td>Mobile + OTP; creates and tracks reports; links Telegram/Web Push; switches language (English/Kannada/Hindi); shares to X via X’s compose page; emails the complaint when dispatch is configured.</td></tr>
+    <tr><td>Authority officer</td><td>Mobile + OTP + authority code + department; department queue; status updates and remarks; complaint email dispatch.</td></tr>
+    <tr><td>Admin</td><td>Mobile + OTP + admin code; all reports with unmasked reporter names and stats; deletes reports/photos and citizen/authority accounts.</td></tr>
+    <tr><td>System / API</td><td>Seeds data; validates; classifies; geocodes; resolves BBMP wards; flags duplicates; computes SLA; sends alerts and (when configured) email.</td></tr>
   </table>
 
   <h3>3.2 Functional requirements</h3>
   <table>
     <tr><th style="width:12%">ID</th><th style="width:24%">Requirement</th><th>Acceptance criterion</th></tr>
-    <tr><td>FR-01</td><td>Report intake</td><td>Citizen can submit category, locality, description, optional photo, name, and coordinates; API returns a tracking number.</td></tr>
-    <tr><td>FR-02</td><td>Classification</td><td>API returns category, severity, confidence, draft description, tags, evidence, and engine used.</td></tr>
-    <tr><td>FR-03</td><td>Evidence transparency</td><td>Keyword results show matched words; no evidence means low confidence and disabled apply action.</td></tr>
-    <tr><td>FR-04</td><td>Department routing</td><td>Each category maps to exactly one department; API output includes department short name.</td></tr>
-    <tr><td>FR-05</td><td>Map and address</td><td>Pin coordinates are stored; reverse geocoding returns a display address, suburb, neighbourhood, city, and postcode.</td></tr>
-    <tr><td>FR-06</td><td>Duplicate detection</td><td>Same category, open status, and within 250 m returns a possible duplicate.</td></tr>
-    <tr><td>FR-07</td><td>Status workflow</td><td>Only an authority in the owning department can advance status; each change creates an audit event.</td></tr>
-    <tr><td>FR-08</td><td>Alerts</td><td>Citizens can link Telegram or subscribe to Web Push; status changes trigger notifications when configured.</td></tr>
-    <tr><td>FR-09</td><td>Offline fallback</td><td>If the API is unreachable, the UI can read and write a local demo cache.</td></tr>
-    <tr><td>FR-10</td><td>OTP auth</td><td>New numbers require a valid name; returning users need only phone + OTP; codes expire and are rate-limited.</td></tr>
+    <tr><td>FR-01</td><td>Report intake</td><td>Citizen submits details and photo; API returns a tracking number.</td></tr>
+    <tr><td>FR-02</td><td>Classification</td><td>Returns category, severity, confidence, draft, tags, evidence, engine.</td></tr>
+    <tr><td>FR-03</td><td>Evidence transparency</td><td>Matched words shown; no evidence → low confidence, apply disabled.</td></tr>
+    <tr><td>FR-04</td><td>Department routing</td><td>One department per category; short name included in output.</td></tr>
+    <tr><td>FR-05</td><td>Map and address</td><td>Pin is stored; geocoding returns display address and components.</td></tr>
+    <tr><td>FR-06</td><td>Duplicate detection</td><td>Same category, open, within 250 m → possible duplicate.</td></tr>
+    <tr><td>FR-07</td><td>Status workflow</td><td>Only owning-department authority advances status; audit event logged.</td></tr>
+    <tr><td>FR-08</td><td>Alerts</td><td>Telegram link or Web Push subscription; status changes notify.</td></tr>
+    <tr><td>FR-09</td><td>Offline fallback</td><td>If API unreachable, UI reads/writes the local demo cache.</td></tr>
+    <tr><td>FR-10</td><td>OTP auth</td><td>Name only for new numbers; codes expire and are rate-limited.</td></tr>
   </table>
+  <p class="small"><b>FR-11 Ward lookup:</b> a pin inside BBMP limits resolves to ward number/name/zone from bundled polygons; outside points return 404 and fall back to locality. <b>FR-12 Multilingual UI:</b> English, Kannada, and Hindi text, with the choice persisted in the browser. <b>FR-13 Email dispatch:</b> when SMTP and a department inbox are configured, a report is emailed once with its photo attached; otherwise the API returns a clear reason. <b>FR-14 Admin moderation:</b> only admins can view all reports/users and delete reports (photo removed) or non-admin users; mass deletion requires confirmation.</p>
 
   <h3>3.3 Non-functional requirements</h3>
   <table class="dense">
     <tr><th style="width:24%">Attribute</th><th>Target</th></tr>
-    <tr><td>Usability</td><td>Mobile-first layout; clear labels; map can be used with tap or GPS; errors are specific.</td></tr>
-    <tr><td>Performance</td><td>Typical API responses under a few hundred milliseconds locally; geocoding cached to avoid repeat calls.</td></tr>
-    <tr><td>Security / privacy</td><td>Secrets server-side; OTP hashed; HMAC-signed token; role/department checks; Sentry has <span class="small">send_default_pii=False</span>.</td></tr>
-    <tr><td>Reliability</td><td>Graceful fallback if AI, geocoding, SMS, Telegram, push, or X is unavailable.</td></tr>
-    <tr><td>Maintainability</td><td>Typed frontend client; layered backend (routers, services, models); Alembic migrations; automated tests.</td></tr>
-    <tr><td>Portability</td><td>Runs with local PostgreSQL on Windows or Docker Compose; tests use SQLite.</td></tr>
+    <tr><td>Usability</td><td>Mobile-first; clear labels; tap/GPS map; specific errors.</td></tr>
+    <tr><td>Performance</td><td>Sub-second local API responses; cached geocoding.</td></tr>
+    <tr><td>Security / privacy</td><td>Secrets server-side; hashed OTP; HMAC token; role/department checks; Sentry PII off.</td></tr>
+    <tr><td>Reliability</td><td>Graceful fallback if AI, geocoding, SMS, SMTP, Telegram, push, or X is unavailable.</td></tr>
+    <tr><td>Maintainability</td><td>Typed client; layered backend; Alembic migrations; automated tests.</td></tr>
+    <tr><td>Portability</td><td>Local PostgreSQL on Windows or Docker Compose; tests use SQLite.</td></tr>
   </table>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">10</span></div>
@@ -417,7 +421,7 @@
     <li>The device has network access for reverse geocoding, AI, and alerts; offline mode is a degraded demo path.</li>
     <li>Bengaluru is the initial operating area; category and department mappings are configurable in constants and seed data.</li>
     <li>Photographs are evidence, not proof; the platform does not adjudicate liability.</li>
-    <li>Authority accounts are provisioned with a shared access code in the prototype, not government SSO.</li>
+    <li>Authority and admin accounts are provisioned with separate shared access codes in the prototype, not government SSO.</li>
     <li>OTP is delivered through a provider adapter; the demo intentionally avoids live SMS charges.</li>
   </ul>
 
@@ -427,9 +431,10 @@
     <tr><td>Report intake and tracking</td><td><span class="small">reports router, Report model, page.tsx</span></td><td>API tests + browser walkthrough</td></tr>
     <tr><td>Classification and evidence</td><td><span class="small">classifier.py, classify router, AI panel</span></td><td>Keyword, split-category, no-evidence tests</td></tr>
     <tr><td>Routing and SLA</td><td><span class="small">constants.py, schemas.py, authority queue</span></td><td>SLA and department-filter tests</td></tr>
-    <tr><td>Map and locality</td><td><span class="small">MapPicker.tsx, authorities.ts, geocode.py</span></td><td>Browser map verification + geo tests</td></tr>
+    <tr><td>Map, ward, and locality</td><td><span class="small">MapPicker.tsx, wards.py, authorities.ts, geocode.py</span></td><td>Browser map verification + geo and ward tests</td></tr>
     <tr><td>Duplicate detection</td><td><span class="small">reports.py, geo.py</span></td><td>Nearby-duplicate test</td></tr>
-    <tr><td>OTP and roles</td><td><span class="small">auth router, otp.py, auth.py</span></td><td>OTP, authority, phone-validation tests</td></tr>
+    <tr><td>OTP and roles</td><td><span class="small">auth router, otp.py, auth.py</span></td><td>OTP, authority, admin, phone-validation tests</td></tr>
+    <tr><td>Email, i18n, admin portal</td><td><span class="small">email_dispatch.py, i18n.tsx, admin.py, AdminConsole.tsx</span></td><td>Email and admin tests + browser walkthrough</td></tr>
   </table>
 
   <div class="callout"><b>Key design principle.</b> Every automated feature must degrade to a usable manual path. If the vision model is off, the citizen can choose a category. If geocoding fails, the nearest known locality is used. If SMS is off, the demo shows the code in the console. If the API is down, the local cache keeps the demo running.</div>
@@ -452,7 +457,7 @@
     </defs>
     <rect x="15" y="15" width="770" height="355" rx="12" fill="#f8fbf7" stroke="#dbe5df"/>
     <rect x="45" y="55" width="150" height="70" rx="8" fill="#ffffff" stroke="#176b55" stroke-width="1.5"/>
-    <text x="120" y="82" text-anchor="middle" font-family="Segoe UI" font-size="13" font-weight="700" fill="#0f172a">Citizen / Officer</text>
+    <text x="120" y="82" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="700" fill="#0f172a">Citizen / Officer / Admin</text>
     <text x="120" y="101" text-anchor="middle" font-family="Segoe UI" font-size="10" fill="#64748b">Browser + camera + GPS</text>
 
     <rect x="245" y="45" width="190" height="90" rx="8" fill="#e8f1e7" stroke="#176b55" stroke-width="1.5"/>
@@ -463,19 +468,20 @@
     <rect x="490" y="45" width="190" height="90" rx="8" fill="#e8f1e7" stroke="#176b55" stroke-width="1.5"/>
     <text x="585" y="72" text-anchor="middle" font-family="Segoe UI" font-size="13" font-weight="700" fill="#145241">FastAPI + Pydantic</text>
     <text x="585" y="91" text-anchor="middle" font-family="Segoe UI" font-size="9.5" fill="#334155">REST · validation · auth · services</text>
-    <text x="585" y="108" text-anchor="middle" font-family="Segoe UI" font-size="9.5" fill="#334155">classifier · geocode · alerts · X</text>
+    <text x="585" y="108" text-anchor="middle" font-family="Segoe UI" font-size="9.5" fill="#334155">classifier · wards · email · admin</text>
 
     <rect x="490" y="205" width="190" height="80" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>
     <text x="585" y="232" text-anchor="middle" font-family="Segoe UI" font-size="13" font-weight="700" fill="#312e81">PostgreSQL 16</text>
     <text x="585" y="251" text-anchor="middle" font-family="Segoe UI" font-size="9.5" fill="#334155">SQLAlchemy 2 + Alembic</text>
     <text x="585" y="268" text-anchor="middle" font-family="Segoe UI" font-size="9.5" fill="#334155">users · reports · events · cache</text>
 
-    <rect x="45" y="205" width="365" height="125" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
-    <text x="227" y="228" text-anchor="middle" font-family="Segoe UI" font-size="11" font-weight="700" fill="#0f172a">Optional external adapters</text>
-    <text x="65" y="252" font-family="Segoe UI" font-size="9.5" fill="#334155">• OpenStreetMap tiles + Nominatim reverse geocoding</text>
-    <text x="65" y="271" font-family="Segoe UI" font-size="9.5" fill="#334155">• OpenAI-compatible vision model (Gemini/OpenRouter/vLLM)</text>
-    <text x="65" y="290" font-family="Segoe UI" font-size="9.5" fill="#334155">• Fast2SMS or Twilio OTP delivery (currently disabled)</text>
-    <text x="65" y="309" font-family="Segoe UI" font-size="9.5" fill="#334155">• Telegram Bot API · Web Push/VAPID · X API</text>
+    <rect x="45" y="205" width="365" height="130" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="227" y="228" text-anchor="middle" font-family="Segoe UI" font-size="11" font-weight="700" fill="#0f172a">Optional external adapters and bundled data</text>
+    <text x="65" y="250" font-family="Segoe UI" font-size="9.5" fill="#334155">• OpenStreetMap tiles + Nominatim reverse geocoding</text>
+    <text x="65" y="268" font-family="Segoe UI" font-size="9.5" fill="#334155">• OpenAI-compatible vision model (Gemini/OpenRouter/vLLM)</text>
+    <text x="65" y="286" font-family="Segoe UI" font-size="9.5" fill="#334155">• Fast2SMS or Twilio OTP delivery (currently disabled)</text>
+    <text x="65" y="304" font-family="Segoe UI" font-size="9.5" fill="#334155">• Telegram · Web Push/VAPID · X compose link</text>
+    <text x="65" y="322" font-family="Segoe UI" font-size="9.5" fill="#334155">• SMTP email dispatch (dormant) · 200 BBMP ward polygons</text>
 
     <line x1="195" y1="90" x2="240" y2="90" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
     <line x1="435" y1="90" x2="485" y2="90" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -488,11 +494,11 @@
 
   <h3>4.2 Request flow</h3>
   <ol class="steps">
-    <li><b>Report:</b> the citizen completes the form and drops a pin; the client previews the image and optionally requests a category suggestion.</li>
+    <li><b>Report:</b> the citizen completes the form and drops a pin; the client previews the image, resolves the BBMP ward (<span class="small">GET /api/geo/ward</span>), and optionally requests a category suggestion.</li>
     <li><b>Classify:</b> <span class="small">POST /api/classify</span> validates the input, runs the vision model or keyword fallback, and returns category, severity, confidence, evidence, and a draft.</li>
-    <li><b>Create:</b> <span class="small">POST /api/reports</span> stores the image, resolves the category and department, checks for a nearby duplicate, and creates the report plus the first status event.</li>
-    <li><b>Track:</b> the citizen views the report by tracking number; the authority console filters by department and shows SLA/overdue state.</li>
-    <li><b>Resolve:</b> an authorised officer advances the status; the API writes an audit event and dispatches configured alerts.</li>
+    <li><b>Create:</b> <span class="small">POST /api/reports</span> stores the image, resolves the category and department, saves the ward, checks for a nearby duplicate, and creates the report plus the first status event.</li>
+    <li><b>Track:</b> the citizen views the report by tracking number; the authority console filters by department and shows SLA/overdue state; the admin portal lists every report and user.</li>
+    <li><b>Resolve:</b> an authorised officer advances the status; the API writes an audit event and dispatches configured alerts. Where SMTP and a verified grievance address are configured, the complaint can also be emailed once to the department, with its photo attached.</li>
   </ol>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">12</span></div>
@@ -508,9 +514,9 @@
     <tr><th style="width:19%">Entity</th><th style="width:43%">Key fields</th><th>Purpose / relationships</th></tr>
     <tr><td>Department</td><td>id, name, short_name, x_handle, portal_name, portal_url, helpline</td><td>One department has many categories and reports.</td></tr>
     <tr><td>Category</td><td>id, label, icon, placeholder, department_id (FK)</td><td>Maps an issue type to one department; used for routing and SLA.</td></tr>
-    <tr><td>User</td><td>id, name, phone (unique), role, department_id (FK), Telegram fields</td><td>Citizen or authority account; owner of reports and push subscriptions.</td></tr>
-    <tr><td>OtpChallenge</td><td>id, phone, name, role, department_id, code_salt, code_hash, attempts, expires_at, consumed_at, request_ip</td><td>Short-lived hashed OTP challenge with rate-limit and attempt controls.</td></tr>
-    <tr><td>Report</td><td>id, tracking_number, user_id, category_id, department_id, locality, address, description, status, lat/lng, image_url, ai_* fields, remarks, social flags, timestamps</td><td>Central complaint record. One report has many status events.</td></tr>
+    <tr><td>User</td><td>id, name, phone (unique), role, department_id (FK), Telegram fields</td><td>Citizen, authority, or admin account; owner of reports and push subscriptions. Admin accounts have no department.</td></tr>
+    <tr><td>OtpChallenge</td><td>id, phone, name, role, department_id, code_salt, code_hash, attempts, expires_at, consumed_at, request_ip</td><td>Short-lived hashed OTP challenge with rate-limit and attempt controls; carries the requested role.</td></tr>
+    <tr><td>Report</td><td>id, tracking_number, user_id, category_id, department_id, locality, ward_no, ward_name, address, description, status, lat/lng, image_url, ai_* fields, remarks, social/email flags (email_sent, email_sent_at), timestamps</td><td>Central complaint record. One report has many status events. BBMP ward polygons are a bundled GeoJSON file, not a table.</td></tr>
     <tr><td>StatusEvent</td><td>id, report_id (FK), status, remark, created_at</td><td>Append-only history of every status change.</td></tr>
     <tr><td>PushSubscription</td><td>id, user_id (FK), endpoint (unique), p256dh, auth, user_agent</td><td>Web Push endpoint for a citizen’s browser.</td></tr>
     <tr><td>GeocodeCache</td><td>id, cache_key (unique), latitude, longitude, display_name, suburb, neighbourhood, city, state, postcode</td><td>Caches Nominatim responses to respect rate limits and speed up repeat pins.</td></tr>
@@ -530,7 +536,7 @@
     <tr><td>Streetlight Not Working</td><td>BBMP</td><td>72 hours</td></tr>
   </table>
 
-  <p class="small"><b>Migration:</b> Alembic version-controls the schema; the waterlogging split is a dedicated migration that updates traffic and upserts the new row. Seed data also upserts reference rows on startup.</p>
+  <p class="small"><b>Migration:</b> Alembic version-controls the schema; dedicated migrations cover the waterlogging split, the report ward fields (<span class="small">ward_no</span>, <span class="small">ward_name</span>) and the email dispatch fields (<span class="small">email_sent</span>, <span class="small">email_sent_at</span>). Seed data also upserts reference rows on startup.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">13</span></div>
 </section>
@@ -543,33 +549,35 @@
 
   <table>
     <tr><th style="width:34%">Endpoint</th><th style="width:20%">Purpose</th><th>Notes</th></tr>
-    <tr><td><span class="small">GET /api/health</span></td><td>Health / capability probe</td><td>Reports classifier mode and integration flags.</td></tr>
-    <tr><td><span class="small">GET /api/meta</span></td><td>Reference data</td><td>Departments, categories, statuses, localities, integrations.</td></tr>
-    <tr><td><span class="small">POST /api/auth/otp/request</span></td><td>Request OTP</td><td>Validates phone; new numbers require a name; rate-limited.</td></tr>
-    <tr><td><span class="small">POST /api/auth/otp/verify</span></td><td>Verify OTP</td><td>Creates or reuses the user; returns a signed bearer token.</td></tr>
+    <tr><td><span class="small">GET /api/health, /api/meta</span></td><td>Health / meta</td><td>Capability flags; departments, categories, statuses, localities.</td></tr>
+    <tr><td><span class="small">POST /api/auth/otp/request</span></td><td>Request OTP</td><td>Validates phone; name for new; role codes; rate-limited.</td></tr>
+    <tr><td><span class="small">POST /api/auth/otp/verify</span></td><td>Verify OTP</td><td>Creates/reuses user; returns signed bearer token.</td></tr>
     <tr><td><span class="small">GET /api/auth/me</span></td><td>Session profile</td><td>Requires bearer token.</td></tr>
-    <tr><td><span class="small">POST /api/classify</span></td><td>Suggest category</td><td>Accepts image and/or description; returns evidence and engine.</td></tr>
-    <tr><td><span class="small">POST /api/reports</span></td><td>Create report</td><td>Multipart form; stores image; duplicate check; first status event.</td></tr>
-    <tr><td><span class="small">GET /api/reports</span></td><td>List / filter</td><td>Department, status, overdue, and limit filters.</td></tr>
+    <tr><td><span class="small">POST /api/classify</span></td><td>Suggest category</td><td>Image and/or description; returns evidence and engine.</td></tr>
+    <tr><td><span class="small">POST /api/reports</span></td><td>Create report</td><td>Multipart; stores image; duplicate check; first event.</td></tr>
+    <tr><td><span class="small">GET /api/reports</span></td><td>List / filter</td><td>Status, department, mine, q, overdue, limit filters.</td></tr>
     <tr><td><span class="small">GET /api/reports/{id}</span></td><td>Report detail</td><td>Includes status history and SLA fields.</td></tr>
-    <tr><td><span class="small">PATCH /api/reports/{id}/status</span></td><td>Advance status</td><td>Authority only; department-scoped; writes an event and alerts.</td></tr>
+    <tr><td><span class="small">PATCH /api/reports/{id}/status</span></td><td>Advance status</td><td>Authority only; department-scoped; event and alerts.</td></tr>
     <tr><td><span class="small">PATCH /api/reports/{id}/actions</span></td><td>Record outreach</td><td>Marks tagging/portal submission with remarks.</td></tr>
-    <tr><td><span class="small">GET /api/geo/reverse</span></td><td>Reverse geocode</td><td>Cached Nominatim proxy; returns address components.</td></tr>
-    <tr><td><span class="small">POST /api/reports/{id}/tweet</span></td><td>Post to X</td><td>Optional OAuth 1.0a; intent link remains the fallback.</td></tr>
-    <tr><td><span class="small">Telegram / push endpoints</span></td><td>Alerts</td><td>Status, link/unlink, subscribe/unsubscribe, test push.</td></tr>
+    <tr><td><span class="small">GET /api/geo/reverse, /ward</span></td><td>Geo lookup</td><td>Cached reverse geocode; BBMP ward from bundled polygons.</td></tr>
+    <tr><td><span class="small">POST /api/reports/{id}/dispatch-email</span></td><td>Email complaint</td><td>SMTP email to department; returns sent/reason/detail.</td></tr>
+    <tr><td><span class="small">POST /api/reports/{id}/tweet</span></td><td>Legacy X post</td><td>Dormant; UI opens x.com/intent/post instead.</td></tr>
+    <tr><td><span class="small">Telegram / push endpoints</span></td><td>Alerts</td><td>Status, link/unlink, subscribe, test push.</td></tr>
+    <tr><td><span class="small">/api/admin/*</span></td><td>Admin portal</td><td>Admin-only stats, filtered reports, bulk delete, users.</td></tr>
   </table>
   <div class="caption">Table 4.2 — Selected API endpoints. Full interactive documentation is generated at <span class="small">/docs</span>.</div>
 
   <h3>4.6 Component responsibilities</h3>
   <table>
     <tr><th style="width:25%">Module</th><th>Responsibility</th></tr>
-    <tr><td>Frontend page shell</td><td>Tabs for report, track, and my reports; shared session and API state.</td></tr>
-    <tr><td>MapPicker</td><td>Leaflet map, pin placement/drag, recentering, resize handling, coordinate sync.</td></tr>
-    <tr><td>Classifier</td><td>Keyword scoring with evidence and specificity tie-breaks; optional vision-model call.</td></tr>
-    <tr><td>Geocode</td><td>Nominatim client with User-Agent, rate limit, failure handling, and database cache.</td></tr>
-    <tr><td>Auth/OTP</td><td>Phone normalisation, OTP generation/hash/expiry, token creation, role checks.</td></tr>
-    <tr><td>Reports</td><td>Creation, listing, duplicate detection, status transitions, SLA and serialisation.</td></tr>
-    <tr><td>Alerts/Social</td><td>Telegram linking, Web Push, X posting; all optional and capability-gated.</td></tr>
+    <tr><td>Frontend page shell</td><td>Report, track, my reports, authority and admin tabs; session, i18n, API state.</td></tr>
+    <tr><td>MapPicker / Ward</td><td>Leaflet pin/drag/recenter/resize; ward polygons resolve pin to ward.</td></tr>
+    <tr><td>Classifier</td><td>Keyword scoring with evidence; optional vision-model call.</td></tr>
+    <tr><td>Geocode / Wards</td><td>Nominatim client with cache/rate limit; point-in-polygon lookup.</td></tr>
+    <tr><td>Auth/OTP</td><td>Phone normalisation, OTP hash/expiry, token, citizen/authority/admin roles.</td></tr>
+    <tr><td>Reports / Email</td><td>Creation, duplicates, status, SLA, serialisation; SMTP dispatch with photo.</td></tr>
+    <tr><td>Admin</td><td>Stats, report search/filter, bulk deletion with photo cleanup, users.</td></tr>
+    <tr><td>Alerts/Social</td><td>Telegram, Web Push, X compose link; optional and capability-gated.</td></tr>
   </table>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">14</span></div>
@@ -583,28 +591,31 @@
   <p>The frontend is a Next.js 16 App Router application written in TypeScript and styled with Tailwind CSS 4. The main page is a client component because reporting depends on browser state: image preview, category, map coordinates, AI result, tabs, and session storage. Components are split by responsibility.</p>
   <table>
     <tr><th style="width:28%">Component / module</th><th>Implementation notes</th></tr>
-    <tr><td><span class="small">app/page.tsx</span></td><td>Reporter form, tracker, “My reports”, authority console, AI panel, and category/locality state.</td></tr>
-    <tr><td><span class="small">components/MapPicker.tsx</span></td><td>Leaflet map loaded dynamically; draggable marker; tap-to-place; recenter on selected locality; resize observer for hidden tabs.</td></tr>
-    <tr><td><span class="small">components/AuthDialog.tsx</span></td><td>Phone-first sign-in, OTP entry, name field only for new numbers, authority code/department.</td></tr>
-    <tr><td><span class="small">components/ReportCard.tsx</span></td><td>Status badge, SLA/overdue indicator, remarks, authority actions, X intent.</td></tr>
-    <tr><td><span class="small">lib/api.ts</span></td><td>Typed API client for reports, classification, geocoding, auth, alerts, and social actions.</td></tr>
-    <tr><td><span class="small">lib/authorities.ts</span></td><td>Category→authority mapping, 45-locality catalogue, aliases, distance helper, locality detection.</td></tr>
-    <tr><td><span class="small">lib/grievances.ts</span></td><td>Domain types, localStorage cache, API-to-domain mapping, offline samples.</td></tr>
-    <tr><td><span class="small">lib/analytics.ts</span></td><td>No-op unless PostHog/Plausible is configured; privacy-conscious event wrapper.</td></tr>
+    <tr><td><span class="small">app/page.tsx</span></td><td>Reporter, tracker, My reports, authority/admin tabs, AI panel, email.</td></tr>
+    <tr><td><span class="small">components/MapPicker.tsx</span></td><td>Leaflet pin/drag/recenter; ward lookup on pin; resize observer.</td></tr>
+    <tr><td><span class="small">components/AuthDialog.tsx</span></td><td>Phone-first sign-in, OTP, new-number name, authority/admin codes.</td></tr>
+    <tr><td><span class="small">components/AdminConsole.tsx</span></td><td>Stats, report search/filter, confirmed deletes, user management.</td></tr>
+    <tr><td><span class="small">components/ReportCard.tsx</span></td><td>Status/SLA badge, ward, remarks, authority actions, email, X link.</td></tr>
+    <tr><td><span class="small">lib/api.ts</span></td><td>Typed client: reports, classify, geo/wards, auth, alerts, email, admin.</td></tr>
+    <tr><td><span class="small">lib/authorities.ts</span></td><td>Authority mapping, locality catalogue/aliases, X intent URL builder.</td></tr>
+    <tr><td><span class="small">lib/grievances.ts</span></td><td>Domain types, localStorage cache, API mapping, offline samples.</td></tr>
+    <tr><td><span class="small">lib/i18n.tsx</span></td><td>English/Kannada/Hindi dictionaries, provider, persisted switcher.</td></tr>
   </table>
 
   <h3>5.2 User experience decisions</h3>
   <ul>
     <li><b>Progressive disclosure:</b> the map and AI panel are optional; the citizen can submit with a category and locality alone.</li>
-    <li><b>Transparent automation:</b> the AI panel distinguishes “AI suggestion” from “Keyword suggestion”, shows matched words, and disables “Apply to form” when there is no evidence.</li>
-    <li><b>Location confidence:</b> the map address is preferred for locality detection; the nearest known locality is only a fallback and the message says so.</li>
-    <li><b>Mobile-first controls:</b> camera capture, GPS button, large tap targets, responsive cards, and a PWA manifest/service worker.</li>
-    <li><b>Failure recovery:</b> API errors are surfaced as readable messages; the demo cache keeps the interface usable offline.</li>
+    <li><b>Transparent automation:</b> the AI panel distinguishes “AI suggestion” from “Keyword suggestion”, shows matched words, and disables “Apply to form” with no evidence.</li>
+    <li><b>Location confidence:</b> the map address is preferred for locality detection; the nearest known locality is only a labelled fallback.</li>
+    <li><b>Mobile-first and inclusive:</b> camera capture, GPS, large tap targets, PWA manifest, and an English/Kannada/Hindi switcher that persists.</li>
+    <li><b>Safe destructive actions:</b> admin deletions require explicit confirmation and state what will be removed (reports, photos, or account links).</li>
+    <li><b>Failure recovery:</b> API errors are readable messages; the demo cache keeps the interface usable offline.</li>
   </ul>
 
-  <h3>5.3 Map calibration and locality resolution</h3>
-  <p>Map accuracy was treated as a product requirement. The marker stays hidden until the user places a pin, so the map never implies a location that was not selected. The component re-measures its container after layout changes, preventing shifted tiles when mounted inside a hidden card. Clicking or dragging the pin updates the attached latitude/longitude, and reverse geocoding resolves the address.</p>
-  <p>Locality selection uses the <b>OSM suburb/neighbourhood</b> from the address. Aliases handle variants such as Bellanduru → Bellandur, HSR sectors, BTM stages, and Electronic City phases. If no usable locality exists, the UI falls back to the nearest known locality and labels it as an approximation. This replaced snapping every pin to one of twelve city-wide centroids.</p>
+  <h3>5.3 Map calibration, ward lookup, and locality resolution</h3>
+  <p>Map accuracy was a product requirement. The marker stays hidden until the user places a pin, so the map never implies a location that was not selected; the component re-measures its container after layout changes to avoid shifted tiles. Clicking or dragging updates latitude/longitude, and reverse geocoding resolves the address.</p>
+  <p>Locality selection uses the <b>OSM suburb/neighbourhood</b> from the address. Aliases handle variants such as Bellanduru → Bellandur, HSR sectors, and BTM stages; otherwise the UI falls back to the nearest known locality, labelled as an approximation. This replaced snapping pins to twelve city-wide centroids.</p>
+  <p><b>BBMP ward lookup.</b> A pin is tested against 200 bundled BBMP ward polygons (GeoJSON, WGS84). A bounding-box prefilter and ray-casting point-in-polygon return ward number, name, zone, assembly constituency, and a suggested locality; reports store <span class="small">ward_no</span> and <span class="small">ward_name</span>. Points outside BBMP limits return 404 and fall back to locality-only detection.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">15</span></div>
 </section>
@@ -616,12 +627,12 @@
   <p>FastAPI exposes a JSON REST API under <span class="small">/api</span>. Multipart report creation handles the image upload; Pydantic validates all other payloads. SQLAlchemy 2 provides typed ORM models, and Alembic manages schema versions. The application seeds departments, categories, demo users, and sample reports on startup when enabled.</p>
   <table>
     <tr><th style="width:26%">Layer</th><th>Files / responsibility</th></tr>
-    <tr><td>Routers</td><td><span class="small">meta, auth, reports, classify, geo, alerts, social</span> — HTTP endpoints and dependencies.</td></tr>
-    <tr><td>Services</td><td><span class="small">classifier, geocode, auth, otp, storage, telegram, push, social</span> — domain and external adapters.</td></tr>
+    <tr><td>Routers</td><td><span class="small">meta, auth, reports, classify, geo, alerts, social, admin</span> — HTTP endpoints and dependencies.</td></tr>
+    <tr><td>Services</td><td><span class="small">classifier, geocode, wards, auth, otp, storage, email_dispatch, privacy, telegram, push, social</span> — domain and external adapters.</td></tr>
     <tr><td>Models</td><td><span class="small">models.py</span> — Department, Category, User, OtpChallenge, Report, StatusEvent, PushSubscription, GeocodeCache.</td></tr>
     <tr><td>Schemas</td><td><span class="small">schemas.py</span> — request/response models, status enums, SLA computation, serialisation.</td></tr>
-    <tr><td>Migrations</td><td><span class="small">database/alembic/versions</span> — versioned schema changes, including the waterlogging split.</td></tr>
-    <tr><td>Tests</td><td><span class="small">backend/tests/test_api.py</span> — API, auth, classification, duplicate, SLA, and integration behaviour.</td></tr>
+    <tr><td>Migrations</td><td><span class="small">database/alembic/versions</span> — versioned schema changes: waterlogging split, ward fields, email dispatch fields.</td></tr>
+    <tr><td>Tests</td><td><span class="small">backend/tests/test_api.py</span> — 32 tests: API, auth, roles, classification, ward lookup, email dispatch, admin moderation, duplicate, SLA, and integrations.</td></tr>
   </table>
 
   <h3>5.5 Classification pipeline</h3>
@@ -633,7 +644,7 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <p>When no keyword matches, the API returns 20% confidence, an empty evidence list, and a note explaining that the citizen should add a description or select a category manually. The UI reflects this state in amber and disables automatic application. This is a deliberate trust decision: a low-quality suggestion is worse than no suggestion.</p>
 
   <h3>5.6 Department routing and SLA</h3>
-  <p>Categories are configuration, not hard-coded UI branches. Each category row stores its department, icon, and placeholder. The API derives the department short name and SLA from the category, and the authority console filters on the officer’s department. This makes it possible to add a category or change an SLA without rewriting the workflow.</p>
+  <p>Categories are configuration, not hard-coded UI branches. Each category row stores its department, icon, and placeholder. The API derives the department short name and SLA from the category, and the authority console filters on the officer’s department. This makes it possible to add a category or change an SLA without rewriting the workflow. Waterlogging is a separate BBMP category with a 12-hour target, while traffic signals remain with BTP.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">16</span></div>
 </section>
@@ -648,9 +659,10 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
     <li>Only a PBKDF2-HMAC-SHA256 hash and per-challenge salt are stored; the plaintext code is never persisted.</li>
     <li>Challenges expire, allow a limited number of attempts, and enforce resend and hourly request limits.</li>
     <li>Authority accounts additionally require the shared authority access code and a valid department; a department id alone can never elevate a user.</li>
-    <li>Session tokens are base64url JSON payloads signed with HMAC-SHA256 and an expiry. They are sent as <span class="small">Authorization: Bearer …</span>.</li>
+    <li>Admin accounts require a separate shared admin code and have no department; the requested role is stored on the OTP challenge and resolved server-side, so conflicting role requests are rejected.</li>
+    <li>Session tokens are signed base64url JSON payloads (HMAC-SHA256, expiry) sent as <span class="small">Authorization: Bearer …</span>.</li>
   </ul>
-  <div class="callout"><b>Demo vs production.</b> The current <span class="small">OTP_DELIVERY=console</span> mode prints the code to the API log and returns it in the demo response. Fast2SMS and Twilio adapters are implemented but inactive; when enabled, the debug code is not returned to the client.</div>
+  <div class="callout"><b>Demo vs production.</b> <span class="small">OTP_DELIVERY=console</span> prints the code to the API log and demo response; Fast2SMS and Twilio adapters are implemented but inactive, and when enabled the debug code is not returned.</div>
 
   <h3>5.8 Reverse geocoding and caching</h3>
   <p>The browser calls <span class="small">GET /api/geo/reverse?lat=&amp;lng=</span>. The API identifies itself to Nominatim with a descriptive User-Agent, waits at least 1.1 seconds between outbound requests, and caches results in PostgreSQL keyed to approximately 11 metres of precision. The response includes the display name, suburb, neighbourhood, city, state, and postcode. If geocoding is disabled or fails, the client falls back to the nearest known locality.</p>
@@ -658,15 +670,16 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <h3>5.9 Notifications, social actions, and resilience</h3>
   <table>
     <tr><th style="width:23%">Integration</th><th>Behaviour</th></tr>
-    <tr><td>Telegram</td><td>Citizen links a chat via a one-time code; status changes send a bot message. Polling works locally; webhook mode is available for deployment.</td></tr>
-    <tr><td>Web Push</td><td>VAPID keys are generated locally; the browser subscription is stored and used to push status changes. A test push endpoint verifies configuration.</td></tr>
-    <tr><td>X / Twitter</td><td>The UI always offers an intent link. Direct server-side posting uses OAuth 1.0a user credentials when configured; otherwise the API returns a clear “not configured” response.</td></tr>
-    <tr><td>Sentry / analytics</td><td>Optional error monitoring and privacy-friendly product analytics; all are no-ops without keys.</td></tr>
-    <tr><td>Offline cache</td><td>Reports are cached in localStorage and can be read/written when the API is unreachable, preserving the demo experience.</td></tr>
+    <tr><td>Telegram</td><td>Citizen links via one-time code; status changes send a bot message (polling or webhook).</td></tr>
+    <tr><td>Web Push</td><td>VAPID keys; subscription stored, status changes pushed; test push endpoint.</td></tr>
+    <tr><td>X / Twitter</td><td>“Post on X” opens <span class="small">x.com/intent/post?text=…</span> pre-filled; the citizen posts. Direct server posting is dormant.</td></tr>
+    <tr><td>Email dispatch</td><td>With SMTP and a department address, sends the complaint with photo once, recording <span class="small">email_sent</span>/<span class="small">email_sent_at</span>; otherwise returns a reason (e.g. <span class="small">email_not_configured</span>).</td></tr>
+    <tr><td>Sentry / analytics</td><td>Optional error monitoring and privacy-friendly analytics; no-ops without keys.</td></tr>
+    <tr><td>Offline cache</td><td>Reports cached in localStorage and read/written when the API is unreachable, preserving the demo.</td></tr>
   </table>
 
   <h3>5.10 Security summary</h3>
-  <p>Secrets stay in <span class="small">backend/.env</span> (git-ignored). CORS is restricted to configured origins. Uploads are type- and size-checked. Authority actions require both role and department checks. OTPs are hashed and rate-limited, and Sentry is configured not to send default PII. The prototype does not claim production-grade government security; it demonstrates the correct boundaries and leaves hardening, audit retention, and formal compliance for deployment.</p>
+  <p>Secrets stay in <span class="small">backend/.env</span> (git-ignored); CORS is restricted to configured origins and uploads are type- and size-checked. Authority actions require role and department checks, and every admin endpoint requires the admin role (admins see unmasked names; public listings mask them). OTPs are hashed and rate-limited, and Sentry is set not to send default PII. Shared codes, the demo <span class="small">AUTH_SECRET</span>, and placeholder grievance addresses must be changed before deployment; production hardening, audit retention, and compliance remain future work.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">17</span></div>
 </section>
@@ -679,35 +692,39 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <p>Testing combines API-level automated tests, static frontend checks, and manual browser verification. The backend suite runs against SQLite for speed while the runtime uses PostgreSQL. Each test gets an isolated database and dependency overrides, so ordering does not affect results. One expiry test intentionally sleeps for about five minutes and is excluded from the quick run.</p>
   <table class="dense">
     <tr><th style="width:28%">Layer</th><th>Tool / command</th><th>Result</th></tr>
-    <tr><td>Backend API</td><td><span class="small">pytest -q -k "not expired"</span></td><td>25 tests pass</td></tr>
-    <tr><td>Long expiry path</td><td><span class="small">test_otp_rejects_expired_code</span></td><td>Designed to run in the full suite; waits ~5 minutes</td></tr>
+    <tr><td>Backend API</td><td><span class="small">pytest -q -k "not expired"</span></td><td>32 tests pass</td></tr>
+    <tr><td>Long expiry path</td><td><span class="small">test_otp_rejects_expired_code</span></td><td>Full suite only; waits ~5 minutes</td></tr>
     <tr><td>Frontend types</td><td><span class="small">tsc --noEmit</span></td><td>Pass</td></tr>
     <tr><td>Frontend lint</td><td><span class="small">eslint .</span></td><td>Pass</td></tr>
-    <tr><td>Database</td><td><span class="small">alembic upgrade head</span></td><td>Migration applied; waterlogging row present</td></tr>
-    <tr><td>Manual</td><td>Browser walkthrough</td><td>Map, locality detection, category split, evidence states verified</td></tr>
+    <tr><td>Database</td><td><span class="small">alembic upgrade head</span></td><td>Migrations applied; ward/email columns present</td></tr>
+    <tr><td>Manual</td><td>Browser walkthrough</td><td>Map, ward/locality, categories, evidence, languages, admin</td></tr>
   </table>
 
   <h3>6.2 Representative automated test cases</h3>
   <table class="dense">
     <tr><th style="width:8%">ID</th><th style="width:47%">Test</th><th>Expected result</th></tr>
     <tr><td>T-01</td><td>Health endpoint</td><td>200 and status “ok”.</td></tr>
-    <tr><td>T-02</td><td>Meta contains seeded categories</td><td>All seven categories, including traffic and waterlogging, present.</td></tr>
-    <tr><td>T-03</td><td>Create, track, advance report</td><td>201, tracking number, status history, authority transition works.</td></tr>
+    <tr><td>T-02</td><td>Meta contains seeded categories</td><td>Seven categories incl. traffic and waterlogging.</td></tr>
+    <tr><td>T-03</td><td>Create, track, advance report</td><td>201, tracking number, history, authority transition.</td></tr>
     <tr><td>T-04</td><td>Mark actions</td><td>Tagged/portal flags and remarks persist.</td></tr>
-    <tr><td>T-05</td><td>Nearby duplicate</td><td>Second report within 250 m returns possible duplicate.</td></tr>
-    <tr><td>T-06</td><td>Keyword classification</td><td>Pothole text → potholes, high severity, BBMP, evidence present.</td></tr>
-    <tr><td>T-07</td><td>Waterlogging split</td><td>Flood text → waterlogging/BBMP; signal text → traffic/BTP.</td></tr>
+    <tr><td>T-05</td><td>Nearby duplicate</td><td>Second report within 250 m returns duplicate.</td></tr>
+    <tr><td>T-06</td><td>Keyword classification</td><td>Pothole text → potholes, high, BBMP, evidence present.</td></tr>
+    <tr><td>T-07</td><td>Waterlogging split</td><td>Flood → waterlogging/BBMP; signal → traffic/BTP.</td></tr>
     <tr><td>T-08</td><td>No evidence</td><td>Empty evidence, confidence ≤ 0.25, explanatory note.</td></tr>
     <tr><td>T-09</td><td>Non-image upload</td><td>415 Unsupported Media Type.</td></tr>
     <tr><td>T-10</td><td>Login and my reports</td><td>Token issued; only owner’s reports returned.</td></tr>
-    <tr><td>T-11</td><td>Authority code</td><td>Invalid/missing code rejected; department alone cannot elevate.</td></tr>
-    <tr><td>T-12</td><td>Status authorisation</td><td>Citizen and wrong-department officer receive 403.</td></tr>
-    <tr><td>T-13</td><td>SLA and department filter</td><td>Traffic SLA = 12 h; department filter returns matching reports.</td></tr>
-    <tr><td>T-14</td><td>Integration meta / geocode disabled</td><td>Capability flags reflect configuration; reverse geocode reports disabled.</td></tr>
+    <tr><td>T-11</td><td>Authority code</td><td>Invalid/missing code rejected; department cannot elevate.</td></tr>
+    <tr><td>T-12</td><td>Status authorisation</td><td>Citizen and wrong-department officer get 403.</td></tr>
+    <tr><td>T-13</td><td>SLA and department filter</td><td>Traffic SLA = 12 h; department filter matches.</td></tr>
+    <tr><td>T-14</td><td>Integration meta / geocode disabled</td><td>Flags reflect config; reverse geocode disabled.</td></tr>
     <tr><td>T-15</td><td>OTP request/verify</td><td>Code issued and verified; session token returned.</td></tr>
-    <tr><td>T-16</td><td>Fast2SMS template</td><td>Template path used; demo code hidden when real SMS is active.</td></tr>
+    <tr><td>T-16</td><td>Fast2SMS template</td><td>Template used; demo code hidden when SMS active.</td></tr>
     <tr><td>T-17</td><td>OTP wrong code / resend limit</td><td>Wrong code rejected; resend rate limit enforced.</td></tr>
-    <tr><td>T-18</td><td>New vs returning number and phone validation</td><td>New number requires name; returning number reuses stored name; fake numbers rejected.</td></tr>
+    <tr><td>T-18</td><td>New vs returning; phone validation</td><td>Name only for new numbers; fake numbers rejected.</td></tr>
+    <tr><td>T-19</td><td>Ward lookup and report ward validation</td><td>Known pin → ward; bad ward/outside rejected.</td></tr>
+    <tr><td>T-20</td><td>Email dispatch dormant / configured</td><td>No SMTP: email_not_configured; configured: once.</td></tr>
+    <tr><td>T-21</td><td>Admin role isolation</td><td>Code → no-dept admin; others 403; admins/self safe.</td></tr>
+    <tr><td>T-22</td><td>Admin deletion and user management</td><td>Delete removes photo; bulk needs confirm; user delete unlinks.</td></tr>
   </table>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">18</span></div>
@@ -720,14 +737,19 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <p>Automated tests were supplemented with browser checks against the running stack. The checks focused on behaviours that are difficult to assert in unit tests: map calibration, locality detection, transparent suggestion states, and category routing in the UI.</p>
   <table>
     <tr><th style="width:31%">Scenario</th><th>Observed result</th></tr>
-    <tr><td>Drop a pin near Bellandur</td><td>Address resolved to Green Glen Layout/Bellanduru; locality selected as Bellandur; attached coordinates shown.</td></tr>
-    <tr><td>Select Whitefield, then pin</td><td>Map recentered on Whitefield; reverse geocoding detected Whitefield; message identified the address as the source.</td></tr>
-    <tr><td>Waterlogging description</td><td>Keyword suggestion: Waterlogging / Flooding, BBMP, ~61% match, matched words listed.</td></tr>
+    <tr><td>Drop a pin near Bellandur</td><td>Address resolved to Green Glen Layout/Bellanduru; locality Bellandur; coordinates shown.</td></tr>
+    <tr><td>Select Whitefield, then pin</td><td>Map recentered; reverse geocoding detected Whitefield from the address.</td></tr>
+    <tr><td>Waterlogging description</td><td>Keyword suggestion: Waterlogging / Flooding, BBMP, ~61%, matched words listed.</td></tr>
     <tr><td>Traffic-signal description</td><td>Traffic Signal / Congestion, BTP, matched traffic/signal/junction.</td></tr>
-    <tr><td>No-evidence description</td><td>Amber “No matching keywords” panel, 20% keyword match, Apply disabled.</td></tr>
+    <tr><td>No-evidence description</td><td>Amber “No matching keywords” panel, 20% match, Apply disabled.</td></tr>
     <tr><td>New mobile number</td><td>Name field appears; OTP console demo; account created.</td></tr>
     <tr><td>Returning number</td><td>Name field hidden; stored name reused.</td></tr>
     <tr><td>Invalid mobile numbers</td><td>Rejected with a clear validation message.</td></tr>
+    <tr><td>Pin inside BBMP limits</td><td>Ward resolved; outside limits 404 with locality fallback.</td></tr>
+    <tr><td>Admin sign-in</td><td>Admin tab + <b>CIVIC-ADMIN</b> → portal with stats and unmasked names.</td></tr>
+    <tr><td>Email button without SMTP</td><td>Not-configured notice; API returns <span class="small">email_not_configured</span>.</td></tr>
+    <tr><td>Language switch</td><td>Labels switch EN/KN/HI immediately; choice persists on reload.</td></tr>
+    <tr><td>Post on X</td><td>Opens <span class="small">x.com/intent/post</span> pre-filled; nothing posted server-side.</td></tr>
   </table>
 
   <h3>6.4 Quality observations</h3>
@@ -735,11 +757,12 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
     <li><b>Regression fixed:</b> the original confidence formula returned 68% for a single keyword hit. It now returns evidence-based 40–62% for matches and 20% when no evidence exists.</li>
     <li><b>Regression fixed:</b> locality snapping to twelve centroids mislabelled pins near Bellandur. Address-based detection now resolves the correct locality; fallback behaviour is explicit.</li>
     <li><b>Regression fixed:</b> “Traffic Signal / Waterlogging” combined two different departments’ concerns. The categories are now separate, with waterlogging routed to BBMP and traffic to BTP.</li>
+    <li><b>Ward and X accuracy:</b> pins resolve against BBMP ward polygons, and “Post on X” opens X’s own compose page so the citizen remains the author; the server-side posting endpoint is dormant.</li>
     <li><b>Map calibration:</b> marker placement, hidden-marker behaviour, container resize handling, and locality recentering were verified in the browser.</li>
   </ul>
 
   <h3>6.5 Threats to validity</h3>
-  <p>The automated suite uses SQLite, so PostgreSQL-specific behaviour (for example, concurrent writes or extension types) is not exercised. Nominatim and vision-model responses depend on external services and are mocked or skipped in tests. Browser verification is manual and not yet a full cross-browser automation suite. These are acceptable for a prototype but should be expanded before production.</p>
+  <p>The suite uses SQLite, so PostgreSQL-specific behaviour (concurrent writes, extension types) is not exercised. Nominatim and vision-model responses depend on external services and are mocked; SMTP and X are tested through monkeypatched adapters. Browser verification is manual, not a cross-browser automation suite—acceptable for a prototype but to be expanded before production.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">19</span></div>
 </section>
@@ -750,33 +773,32 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <h2 style="margin-top:2mm">7. Results and Discussion</h2>
   <h3>7.1 Functional outcomes</h3>
   <ul>
-    <li>A citizen can report a civic issue with a photo, description, locality, and precise pin in one form.</li>
-    <li>The system suggests a category, severity, department, and formal complaint draft, while exposing the evidence used.</li>
-    <li>Seven categories route to four agencies; waterlogging is handled separately from traffic.</li>
-    <li>Reverse geocoding produces a readable address and a locality, with a labelled fallback when unavailable.</li>
-    <li>Nearby duplicates are flagged, reducing repeated complaints.</li>
-    <li>Authorities get a department-scoped queue, SLA/overdue badges, remarks, and a status workflow.</li>
-    <li>Citizens can track their reports and optionally receive Telegram or browser push alerts.</li>
-    <li>The UI remains usable offline through a local cache.</li>
+    <li>A citizen can report with a photo, description, locality, and precise pin in one form.</li>
+    <li>The system suggests a category, severity, department, and draft while exposing evidence; pins resolve to the BBMP ward and a readable address.</li>
+    <li>Seven categories route to four agencies; waterlogging is separate from traffic; nearby duplicates are flagged.</li>
+    <li>Authorities get a department queue, SLA badges, remarks, a status workflow, and one-click email dispatch when SMTP is configured.</li>
+    <li>Citizens track reports, switch English/Kannada/Hindi, share via X’s compose page, and optionally receive Telegram/push alerts; the UI stays usable offline.</li>
+    <li>Admins get statistics, searchable/filterable reports, confirmed deletions with photo cleanup, and user management; email dispatch stays dormant and self-explanatory until configured.</li>
   </ul>
 
   <h3>7.2 Design outcomes</h3>
   <table>
     <tr><th style="width:25%">Concern</th><th>Outcome</th></tr>
-    <tr><td>Trust in automation</td><td>Evidence is visible; confidence is bounded and labelled; no-evidence suggestions cannot be applied.</td></tr>
-    <tr><td>Correct routing</td><td>Category becomes the single source of truth for department and SLA; no duplicated UI logic.</td></tr>
-    <tr><td>Location quality</td><td>Address-derived locality replaces coarse centroid guessing; map calibration verified.</td></tr>
-    <tr><td>Security boundaries</td><td>Secrets server-side; OTP hashed; authority actions role- and department-scoped.</td></tr>
-    <tr><td>Graceful degradation</td><td>Every external dependency is optional; core reporting works without AI, SMS, Telegram, push, or X.</td></tr>
-    <tr><td>Maintainability</td><td>Typed client, layered backend, migrations, seed data, and automated tests.</td></tr>
+    <tr><td>Trust in automation</td><td>Evidence visible; confidence bounded and labelled; no-evidence suggestions cannot be applied.</td></tr>
+    <tr><td>Correct routing</td><td>Category is the single source of truth for department and SLA; no duplicated UI logic.</td></tr>
+    <tr><td>Location quality</td><td>Ward polygons give the exact ward; address-derived locality replaces centroid guessing.</td></tr>
+    <tr><td>Security and data control</td><td>Secrets server-side; hashed OTP; authority actions role/department-scoped; admin-only deletion and unmasked names; mass delete needs confirmation; user deletion unlinks reports.</td></tr>
+    <tr><td>Inclusion</td><td>English, Kannada, and Hindi coverage for citizen, authority, and admin flows.</td></tr>
+    <tr><td>Graceful degradation</td><td>All external dependencies optional; core reporting works without AI, SMS, SMTP, Telegram, push, or X.</td></tr>
+    <tr><td>Maintainability</td><td>Typed client, layered backend, migrations, seed data, and 32 automated tests.</td></tr>
   </table>
 
   <h3>7.3 Discussion</h3>
-  <p>The most important lesson from the project is that <b>trust is a system feature</b>. Early prototypes showed a fixed 68% confidence and snapped pins to a small set of centroids. Both behaviours looked plausible in a demo but were wrong in use. Replacing them with evidence lists, modest scores, address-based locality detection, and explicit fallback messages made the system less impressive on the surface and more honest underneath. That trade-off is central to civic technology, where a wrong department or ward wastes a citizen’s time.</p>
-  <p>The second lesson is that <b>integration boundaries matter</b>. Nominatim, AI, SMS, Telegram, push, and X all have different availability and cost profiles. Isolating each behind a backend adapter and a capability flag allowed the prototype to run with zero paid keys while still demonstrating the full intended workflow.</p>
+  <p>The most important lesson is that <b>trust is a system feature</b>. Early prototypes showed a fixed 68% confidence and snapped pins to a few centroids—plausible in a demo, wrong in use. Evidence lists, modest scores, ward polygons, address-based locality, and explicit fallbacks made the system less flashy on the surface and more honest underneath, which matters where a wrong department or ward wastes a citizen’s time.</p>
+  <p>The second lesson is that <b>integration boundaries matter</b>. Nominatim, AI, SMS, SMTP, Telegram, push, and X have different availability and cost profiles; isolating each behind an adapter and capability flag let the prototype run with zero paid keys. For X, CivicLens hands the complaint to X’s own compose page rather than posting for the citizen.</p>
 
   <h3>7.4 Limitations</h3>
-  <p>The prototype does not yet use official BBMP ward polygons, production SMS, government SSO, or object storage. Duplicate detection is distance-based rather than image-based. The keyword classifier is a triage aid, not a replacement for human review. These limitations are documented rather than hidden, and each has a clear extension path.</p>
+  <p>Ward lookup now uses bundled BBMP ward polygons, but production SMS, government SSO, and object storage are still absent. Email dispatch is dormant until SMTP is set and the placeholder grievance addresses are verified, with no <span class="small">mailto:</span> fallback. Admin accounts share a code and deletions are not audit-logged. Duplicate detection is distance-based, not image-based, and the keyword classifier is a triage aid, not human review. Each limitation has a clear extension path in Section 8.2.</p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">20</span></div>
 </section>
@@ -786,20 +808,20 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <div class="page-head"><span><strong>CivicLens</strong> · Project Report</span><span>Chapter 8 · Conclusion</span></div>
   <h2 style="margin-top:2mm">8. Conclusion and Future Scope</h2>
   <h3>8.1 Conclusion</h3>
-  <p>CivicLens demonstrates a complete, end-to-end civic grievance workflow for Bengaluru. It combines structured reporting, optional AI assistance, map-based location, department routing, duplicate detection, status tracking, and authority accountability in a single platform. The implementation uses a modern, maintainable stack: Next.js and React for the interface, FastAPI for the service layer, and PostgreSQL for relational persistence.</p>
+  <p>CivicLens demonstrates a complete, end-to-end civic grievance workflow for Bengaluru. It combines structured reporting, optional AI assistance, map-based location with BBMP ward lookup, department routing, duplicate detection, status tracking, authority accountability, optional email dispatch, an admin moderation portal, and a trilingual interface in a single platform. The implementation uses a modern, maintainable stack: Next.js and React for the interface, FastAPI for the service layer, and PostgreSQL for relational persistence.</p>
   <p>The project meets its primary objective: turning an unstructured complaint into a routed, evidence-backed, trackable request without requiring the citizen to understand municipal jurisdiction. It also addresses a subtler objective: communicating the limits of automation honestly. Keyword suggestions show their evidence, low-confidence results are not auto-applied, and locality detection states when it is using an approximation.</p>
   <p>The result is a working prototype that is technically credible, economically feasible, and extensible. It is not a production government system, but it provides a realistic foundation for one: the data model, API boundaries, security checks, migration path, and test suite are all in place.</p>
 
   <h3>8.2 Future scope</h3>
   <ol>
-    <li><b>Official ward boundaries:</b> load BBMP ward polygons into PostGIS and resolve the exact ward, not just the OSM locality.</li>
-    <li><b>Production AI evaluation:</b> benchmark vision models on a labelled Bengaluru dataset; calibrate confidence and measure precision/recall per category.</li>
+    <li><b>Verified email dispatch:</b> replace the placeholder grievance inboxes with verified department addresses, enable SMTP, and add a <span class="small">mailto:</span> fallback for when SMTP is not configured.</li>
+    <li><b>Production AI evaluation:</b> benchmark vision models on a labelled Bengaluru dataset; calibrate confidence and measure precision/recall per category, with language-aware classification.</li>
     <li><b>Image-based duplicate detection:</b> add perceptual hashing or embedding similarity alongside distance and category.</li>
-    <li><b>Live SMS and government SSO:</b> enable Fast2SMS/Twilio in production and integrate official authority identity where available.</li>
+    <li><b>Live SMS and government SSO:</b> enable Fast2SMS/Twilio in production and integrate official authority identity where available instead of shared access codes.</li>
     <li><b>Mobile application:</b> reuse the FastAPI contract for a React Native or native client with offline photo queueing.</li>
-    <li><b>Multilingual support:</b> Kannada, Hindi, and English intake with language-aware classification.</li>
-    <li><b>Operations dashboard:</b> ward heatmaps, category trends, SLA compliance, and repeat-offence detection.</li>
-    <li><b>Production hardening:</b> object storage, background job queue, rate limiting at the edge, audit retention, accessibility audit, and load testing.</li>
+    <li><b>Operations and audit:</b> ward heatmaps, category trends, SLA compliance, admin audit log for deletions, and a shareable tracking link for citizens.</li>
+    <li><b>Boundary maintenance:</b> move ward polygons into PostGIS and support official delimitation updates without redeploying the app.</li>
+    <li><b>Production hardening:</b> object storage, background job queue, rate limiting on reports/OTP/admin routes, audit retention, accessibility audit, and load testing.</li>
   </ol>
 
   <div class="callout"><b>Final statement.</b> CivicLens shows that a small, well-structured civic platform can reduce the distance between a resident’s observation and a department’s action — provided the system is honest about what it knows, what it is guessing, and what it still needs from the citizen.</div>
@@ -828,6 +850,8 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <p class="ref">[15] Google AI, “Gemini API — OpenAI compatibility.” [Online]. Available: https://ai.google.dev/gemini-api/docs/openai</p>
   <p class="ref">[16] X Developers, “X API Documentation.” [Online]. Available: https://developer.x.com/</p>
   <p class="ref">[17] OWASP Foundation, “OWASP Application Security Verification Standard.” [Online]. Available: https://owasp.org/www-project-application-security-verification-standard/</p>
+  <p class="ref">[18] IETF, “RFC 5321: Simple Mail Transfer Protocol,” 2008.</p>
+  <p class="ref">[19] X Corp., “Web Intent — Post.” [Online]. Available: https://developer.x.com/en/docs/x-for-websites/tweet-button/guides/web-intent</p>
 
   <h3 style="margin-top:8mm">Project artefacts</h3>
   <table>
@@ -849,44 +873,45 @@ confidence = min(0.40 + 0.04 * score + 0.03 * len(evidence), 0.62)</div>
   <h2 style="margin-top:2mm">Appendix A: Setup and Configuration</h2>
   <h3>A.1 Prerequisites</h3>
   <ul>
-    <li>Windows, macOS, or Linux with Node.js, Python 3.11+, and PostgreSQL 16 (or Docker).</li>
-    <li>Optional: a Google AI Studio key for vision classification; Fast2SMS/Twilio credentials; Telegram bot token; VAPID keys; X API credentials.</li>
+    <li>Node.js, Python 3.11+, and PostgreSQL 16 (or Docker); AI, SMS, Telegram, VAPID, X, and SMTP keys are optional.</li>
   </ul>
 
   <h3>A.2 One-command local start (Windows)</h3>
   <div class="code">cd /d X:\CivicLens\civiclens
 scripts\start-dev.cmd</div>
-  <p>The launcher installs dependencies if needed, starts PostgreSQL on 5433, applies migrations, and opens FastAPI (8000) and Next.js (3000).</p>
+  <p>Installs dependencies, starts PostgreSQL on 5433, migrates, and opens the API (8000) and web (3000).</p>
 
   <h3>A.3 Manual start</h3>
-  <div class="code">:: Terminal 1 - PostgreSQL
+  <div class="code">:: 1) PostgreSQL
 powershell -ExecutionPolicy Bypass -File scripts\run-local-postgres.ps1
-:: Terminal 2 - Backend
+:: 2) Backend
 powershell -ExecutionPolicy Bypass -File scripts\dev-backend.ps1
-:: Terminal 3 - Frontend
-cd frontend
-npm run dev</div>
+:: 3) Frontend
+cd frontend &amp;&amp; npm run dev</div>
 
   <h3>A.4 Docker</h3>
-  <div class="code">docker compose up --build</div>
-  <p>Web: <span class="small">http://localhost:3000</span> · API docs: <span class="small">http://localhost:8000/docs</span> · PostgreSQL: <span class="small">localhost:5432</span>.</p>
+  <p><span class="small">docker compose up --build</span> — web <span class="small">http://localhost:3000</span>, API docs <span class="small">http://localhost:8000/docs</span>, PostgreSQL <span class="small">localhost:5432</span>.</p>
 
   <h3>A.5 Important environment variables</h3>
   <table>
-    <tr><th style="width:31%">Variable</th><th>Purpose / default</th></tr>
+    <tr><th style="width:40%">Variable</th><th>Purpose / default</th></tr>
     <tr><td><span class="small">DATABASE_URL</span></td><td>PostgreSQL DSN; local scripts use port 5433.</td></tr>
+    <tr><td><span class="small">AUTHORITY_ &amp; ADMIN_ACCESS_CODE</span></td><td>Shared authority/admin sign-in codes (change defaults).</td></tr>
     <tr><td><span class="small">OTP_DELIVERY</span></td><td><span class="small">console</span> (demo), <span class="small">fast2sms</span>, or <span class="small">twilio</span>.</td></tr>
     <tr><td><span class="small">FAST2SMS_API_KEY</span></td><td>Required only for live Fast2SMS delivery; blank by default.</td></tr>
     <tr><td><span class="small">NOMINATIM_ENABLED</span></td><td><span class="small">true</span>; set false to skip reverse geocoding.</td></tr>
+    <tr><td><span class="small">WARDS_GEOJSON_PATH</span></td><td>Bundled BBMP ward polygons (<span class="small">app/data/bbmp_wards.geojson</span>).</td></tr>
     <tr><td><span class="small">VLM_API_KEY</span></td><td>Optional vision-model key; blank means keyword fallback.</td></tr>
     <tr><td><span class="small">TELEGRAM_BOT_TOKEN</span></td><td>Optional bot token from @BotFather.</td></tr>
-    <tr><td><span class="small">VAPID_PUBLIC_KEY / PRIVATE_KEY_B64</span></td><td>Generated locally for Web Push.</td></tr>
-    <tr><td><span class="small">X_API_KEY / SECRET / TOKENS</span></td><td>Optional OAuth 1.0a credentials for direct posting.</td></tr>
+    <tr><td><span class="small">VAPID_PUBLIC_KEY, _PRIVATE_KEY_B64</span></td><td>Generated locally for Web Push.</td></tr>
+    <tr><td><span class="small">X_API_KEY, _SECRET, _ACCESS_TOKEN*</span></td><td>Legacy direct posting; dormant, not needed for the X link.</td></tr>
+    <tr><td><span class="small">SMTP_HOST, SMTP_*</span></td><td>Host/port/user/password/from; blank = dormant.</td></tr>
+    <tr><td><span class="small">DEPARTMENT_GRIEVANCE_EMAILS</span></td><td>Optional JSON map overriding placeholder department inboxes.</td></tr>
     <tr><td><span class="small">SENTRY_DSN</span></td><td>Optional API error monitoring.</td></tr>
   </table>
 
   <h3>A.6 Test and quality commands</h3>
-  <p class="small">From <b>backend</b>: <span class="small">.venv\Scripts\python.exe -m pytest -q -k "not expired"</span>. From <b>frontend</b>: <span class="small">node .\node_modules\typescript\bin\tsc --noEmit</span> and <span class="small">node .\node_modules\eslint\bin\eslint.js .</span></p>
+  <p class="small">Restart the API after editing <span class="small">backend/.env</span> (settings are cached at startup). Backend: <span class="small">.venv\Scripts\python.exe -m pytest -q -k "not expired"</span> (32 tests). Frontend: <span class="small">node .\node_modules\typescript\bin\tsc --noEmit</span> and <span class="small">node .\node_modules\eslint\bin\eslint.js .</span></p>
 
   <div class="page-foot"><span>CivicLens · Bengaluru Civic Platform</span><span class="pnum">23</span></div>
 </section>
@@ -899,7 +924,8 @@ npm run dev</div>
   <table>
     <tr><th style="width:25%">Role</th><th style="width:30%">Name / phone</th><th>Notes</th></tr>
     <tr><td>Citizen</td><td>Demo Citizen · 9876501111</td><td>OTP shown in the console/demo dialog.</td></tr>
-    <tr><td>BBMP authority</td><td>Inspector Rao · 9876502222</td><td>Requires authority code <b>CIVIC-AUTH</b> and department BBMP.</td></tr>
+    <tr><td>BBMP authority</td><td>Inspector Rao · 9876502222</td><td>Authority code <b>CIVIC-AUTH</b> and department BBMP.</td></tr>
+    <tr><td>Admin</td><td>CivicLens Admin · 9876503333</td><td>Admin code <b>CIVIC-ADMIN</b>; any new number creates an admin.</td></tr>
   </table>
 
   <h3>B.2 Classification response (illustrative)</h3>
@@ -914,8 +940,8 @@ npm run dev</div>
   <table class="dense">
     <tr><th style="width:40%">Method and path</th><th>Auth</th><th>Purpose</th></tr>
     <tr><td><span class="small">GET /api/health</span></td><td>Public</td><td>Service and capability status.</td></tr>
-    <tr><td><span class="small">GET /api/meta</span></td><td>Public</td><td>Departments, categories, statuses, localities, integrations.</td></tr>
-    <tr><td><span class="small">POST /api/auth/otp/request</span></td><td>Public</td><td>Request a one-time code.</td></tr>
+    <tr><td><span class="small">GET /api/meta</span></td><td>Public</td><td>Departments, categories, statuses, localities, flags.</td></tr>
+    <tr><td><span class="small">POST /api/auth/otp/request</span></td><td>Public</td><td>Request OTP (role codes for authority/admin).</td></tr>
     <tr><td><span class="small">POST /api/auth/otp/verify</span></td><td>Public</td><td>Verify code and issue token.</td></tr>
     <tr><td><span class="small">GET /api/auth/me</span></td><td>Bearer</td><td>Current profile.</td></tr>
     <tr><td><span class="small">POST /api/classify</span></td><td>Public</td><td>Suggest category and complaint draft.</td></tr>
@@ -925,8 +951,11 @@ npm run dev</div>
     <tr><td><span class="small">PATCH /api/reports/{id}/status</span></td><td>Authority</td><td>Advance status and add remark.</td></tr>
     <tr><td><span class="small">PATCH /api/reports/{id}/actions</span></td><td>Authority</td><td>Record portal/X outreach.</td></tr>
     <tr><td><span class="small">GET /api/geo/reverse</span></td><td>Public</td><td>Cached reverse geocoding.</td></tr>
-    <tr><td><span class="small">POST /api/reports/{id}/tweet</span></td><td>Bearer</td><td>Optional direct X post.</td></tr>
+    <tr><td><span class="small">GET /api/geo/ward</span></td><td>Public</td><td>BBMP ward lookup from bundled polygons.</td></tr>
+    <tr><td><span class="small">POST /api/reports/{id}/dispatch-email</span></td><td>Public</td><td>Email complaint to department inbox (SMTP).</td></tr>
+    <tr><td><span class="small">POST /api/reports/{id}/tweet</span></td><td>Bearer</td><td>Legacy direct X post (dormant).</td></tr>
     <tr><td><span class="small">Telegram / push routes</span></td><td>Bearer</td><td>Link, subscribe, test, unlink.</td></tr>
+    <tr><td><span class="small">/api/admin/*</span></td><td>Admin</td><td>Stats, reports, single/bulk delete, users.</td></tr>
   </table>
 
   <div class="callout" style="margin-top:5mm"><b>Document note.</b> This report is a working draft generated from the current CivicLens repository. Replace the bracketed placeholders on the cover, certificate, and declaration with the student, guide, department, and institution details required by the submission format.</div>
