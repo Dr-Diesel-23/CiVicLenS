@@ -709,14 +709,16 @@ def test_email_dispatch_dormant_without_smtp(client):
     payload = response.json()
     assert payload["sent"] is False
     assert payload["reason"] == "email_not_configured"
-    # Fallback: a mailto: link for the citizen's own email app, with the
-    # complaint pre-filled and the reporter name masked (public endpoint).
-    mailto = payload["mailto"]
-    assert mailto.startswith("mailto:grievance@bbmp.gov.in?subject=")
-    assert "body=" in mailto
+    # Fallback: a Gmail compose URL with the complaint pre-filled and the
+    # reporter name masked (public endpoint).
+    compose_url = payload["compose_url"]
+    assert compose_url.startswith(
+        "https://mail.google.com/mail/?view=cm&fs=1&to=grievance@bbmp.gov.in&su="
+    )
+    assert "body=" in compose_url
     from urllib.parse import unquote
 
-    decoded = unquote(mailto)
+    decoded = unquote(compose_url)
     assert report["tracking_number"] in decoded
     assert "Pothole near the ward office gate." in decoded
     assert "Reporter: Ananya R." in decoded

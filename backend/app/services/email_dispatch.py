@@ -107,12 +107,12 @@ def department_email(department_id: str) -> str | None:
     return settings.department_grievance_emails.get(department_id)
 
 
-def build_mailto_url(report: Report) -> str | None:
-    """Return a mailto: link that opens the citizen's email app pre-filled.
+def build_gmail_compose_url(report: Report) -> str | None:
+    """Return a Gmail compose URL with the complaint pre-filled.
 
-    This is the fallback when SMTP dispatch is not configured, so the
-    complaint can still be sent from the citizen's own mailbox. The reporter
-    name is masked because the dispatch endpoint is public.
+    This is the fallback when SMTP dispatch is not configured: the citizen
+    reviews the draft in Gmail and presses Send from their own mailbox. The
+    reporter name is masked because the dispatch endpoint is public.
     """
     to = department_email(report.department_id)
     if not to:
@@ -120,8 +120,10 @@ def build_mailto_url(report: Report) -> str | None:
     subject = _complaint_subject(report)
     body = "\n".join(_complaint_lines(report, reporter_name=mask_name(report.reporter_name)))
     return (
-        f"mailto:{quote(to, safe='@')}"
-        f"?subject={quote(subject, safe='')}&body={quote(body, safe='')}"
+        "https://mail.google.com/mail/?view=cm&fs=1"
+        f"&to={quote(to, safe='@')}"
+        f"&su={quote(subject, safe='')}"
+        f"&body={quote(body, safe='')}"
     )
 
 

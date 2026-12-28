@@ -35,7 +35,6 @@ import {
   logout,
   reverseGeocode,
   reverseWard,
-  updateReportActions,
   updateReportStatus,
   WardResult,
 } from "@/lib/api";
@@ -695,27 +694,6 @@ export default function Home() {
     return;
   }
 
-  async function markAction(
-    id: string,
-    field: "taggedOnSocial" | "submittedToPortal"
-  ) {
-    if (mode === "live") {
-      try {
-        const patch =
-          field === "taggedOnSocial"
-            ? { tagged_on_social: true }
-            : { submitted_to_portal: true };
-        replaceEverywhere(fromApiReport(await updateReportActions(id, patch)));
-        return;
-      } catch {
-        setMode("offline");
-      }
-    }
-
-    const existing = grievances.find((item) => item.id === id);
-    if (existing) replaceEverywhere({ ...existing, [field]: true });
-  }
-
   async function dispatchEmailFor(g: Grievance) {
     if (mode !== "live") {
       setNotice(t("notice.emailOffline"));
@@ -735,13 +713,13 @@ export default function Home() {
         replaceEverywhere({ ...g, emailSent: true });
         setNotice(t("notice.emailAlready"));
       } else if (result.reason === "email_not_configured") {
-        if (result.mailto) {
-          window.location.href = result.mailto;
+        if (result.compose_url) {
           setNotice(
             t("notice.emailOpeningClient", {
               authority: g.authority.shortName,
             })
           );
+          window.location.href = result.compose_url;
         } else {
           setNotice(t("notice.emailNotConfigured"));
         }
@@ -1432,9 +1410,6 @@ export default function Home() {
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={() =>
-                          markAction(justSubmitted.id, "taggedOnSocial")
-                        }
                         className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                       >
                         {t("post.postX")}
@@ -1443,9 +1418,6 @@ export default function Home() {
                         href={justSubmitted.authority.portalUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={() =>
-                          markAction(justSubmitted.id, "submittedToPortal")
-                        }
                         className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                       >
                         {t("post.openPortal", {
@@ -1638,7 +1610,6 @@ export default function Home() {
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
-                              onClick={() => markAction(g.id, "taggedOnSocial")}
                               className="rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50"
                             >
                               {t("post.postX")}

@@ -31,7 +31,7 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
 - **Email dispatch (dormant until configured)** — the server can email a complaint,
   including the attached report photo, to the department's grievance inbox over SMTP,
   and records whether/when it was sent. Disabled by default; when SMTP is missing the
-  button opens the citizen's own email app with the complaint pre-filled (mailto fallback).
+  button redirects to Gmail compose with the complaint pre-filled.
 - **Authority console** — department-scoped queue with open/overdue counts, SLA
   badges, inline remarks, and real status updates.
 - **Admin portal** — a separate `admin` role signs in with the admin access code and
@@ -43,7 +43,9 @@ Built for Bengaluru in this iteration: BBMP (roads, garbage, streetlights), BESC
   one-tap "Post on X" / "open portal" actions. "Post on X" opens X's compose page
   (`x.com/intent/post`) pre-filled with the complaint so the citizen posts from their
   own account; CivicLens does not post to X directly. The legacy server-side posting
-  endpoint is dormant and unused by the UI.
+  endpoint is dormant and unused by the UI. Opening the X compose page or a department
+  portal never marks a report as tagged or sent; those flags stay false unless set
+  explicitly through the API (or by a real X API post when configured).
 - **Observability** — optional Sentry error monitoring (API + Next.js) and privacy-friendly
   PostHog/Plausible product analytics, all disabled unless keys are present.
 - **Duplicate detection** — flags an existing open report of the same category within
@@ -380,9 +382,9 @@ X settings empty unless you deliberately want to revive that endpoint.
 
 The server can send a formal complaint email to the owning department's grievance
 inbox, with the sanitized report photo attached when it is stored locally. It is **off
-until SMTP is configured**; by default the button falls back to a `mailto:` link that
-opens the citizen's own email app with the complaint pre-filled (the server sends
-nothing in that mode).
+until SMTP is configured**; by default the button falls back to a Gmail compose link
+(`https://mail.google.com/mail/?view=cm&fs=1&to=...&su=...&body=...`) that opens in
+the browser with the complaint pre-filled (the server sends nothing in that mode).
 
 1. Fill in `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` in
    `backend/.env` (an app password works for Gmail; a transactional provider is better
@@ -404,14 +406,14 @@ nothing in that mode).
    `email_dispatch: true`.
 
 The Email button (available on a report and from the authority console) calls
-`POST /api/reports/{id}/dispatch-email`, which returns `{sent, reason, detail, mailto}`.
+`POST /api/reports/{id}/dispatch-email`, which returns `{sent, reason, detail, compose_url}`.
 A report can be emailed once: `sent: true` sets `email_sent` / `email_sent_at`, and
 later calls return `reason: already_sent`. If SMTP is missing the reason is
-`email_not_configured` and the response also carries a `mailto:` link addressed to the
-department inbox, with the subject and body pre-filled from the complaint (the public
-endpoint masks the reporter name in that body). The UI opens this link in the citizen's
-email app, so the citizen sends the mail themselves; nothing is sent by the server and
-`email_sent` stays false. If the department has no address the reason is
+`email_not_configured` and the response also carries `compose_url`, a Gmail compose URL
+addressed to the department inbox, with the subject and body pre-filled from the
+complaint (the public endpoint masks the reporter name in that body). The UI redirects
+the browser to Gmail compose, where the citizen reviews the draft and presses Send;
+nothing is sent by the server and `email_sent` stays false. If the department has no address the reason is
 `no_department_email`. The SMTP email includes tracking number, department, category,
 locality/ward, status, coordinates with a map link, address, description, and AI
 classification, with `Reply-To` set to `SMTP_FROM`.
@@ -457,8 +459,8 @@ Both are no-ops when unconfigured, and analytics failures never block the app.
 | `POST` | `/api/reports` | Multipart create (fields + optional `image`, `address`) |
 | `GET` | `/api/reports/{id}` | Single report |
 | `PATCH` | `/api/reports/{id}/status` | Authority-only: set/advance status within your department |
-| `PATCH` | `/api/reports/{id}/actions` | Mark X tag / portal submission |
-| `POST` | `/api/reports/{id}/dispatch-email` | Email the complaint to the department inbox (SMTP); returns `{sent, reason, detail, mailto}` (`mailto` is the fallback link when SMTP is not configured) |
+| `PATCH` | `/api/reports/{id}/actions` | Set X-tag / portal flags (the UI never sets them on link clicks) |
+| `POST` | `/api/reports/{id}/dispatch-email` | Email the complaint to the department inbox (SMTP); returns `{sent, reason, detail, compose_url}` (`compose_url` is the Gmail compose fallback when SMTP is not configured) |
 | `POST` | `/api/reports/{id}/tweet` | Legacy direct X posting (dormant; UI redirects to X's compose page instead) |
 | `POST` | `/api/classify` | Multipart image and/or text → structured suggestion |
 | `GET` | `/api/admin/stats` | Admin: totals, reports by status/department, emailed count, users by role |

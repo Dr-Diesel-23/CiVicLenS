@@ -63,8 +63,8 @@ const INITIAL_GRIEVANCES: Grievance[] = [
     createdAt: "2026-12-04T09:30:00Z",
     updatedAt: "2026-12-05T08:15:00Z",
     authorityRemark: "BBMP Ward 151 road maintenance crew dispatched.",
-    taggedOnSocial: true,
-    submittedToPortal: true,
+    taggedOnSocial: false,
+    submittedToPortal: false,
   },
   {
     id: "2",
@@ -87,8 +87,8 @@ const INITIAL_GRIEVANCES: Grievance[] = [
     createdAt: "2026-12-03T06:45:00Z",
     updatedAt: "2026-12-03T11:20:00Z",
     authorityRemark: "Feeder line restored by BESCOM East division.",
-    taggedOnSocial: true,
-    submittedToPortal: true,
+    taggedOnSocial: false,
+    submittedToPortal: false,
   },
   {
     id: "3",
@@ -112,7 +112,7 @@ const INITIAL_GRIEVANCES: Grievance[] = [
     updatedAt: "2026-12-05T09:00:00Z",
     authorityRemark: "Ticket logged with BWSSB Mahadevapura subdivision.",
     taggedOnSocial: false,
-    submittedToPortal: true,
+    submittedToPortal: false,
   },
 ];
 

@@ -23,7 +23,7 @@ from ..services.notifications import notify_report_status
 from ..services.privacy import serialize_report
 from ..services.storage import delete_report_image, save_report_image
 from ..services.wards import ward_by_name, ward_by_number
-from ..services.email_dispatch import build_mailto_url, send_complaint_email
+from ..services.email_dispatch import build_gmail_compose_url, send_complaint_email
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -330,8 +330,8 @@ def dispatch_email(
 
     Dormant unless SMTP credentials and a department grievance address are
     configured. Returns whether the email was sent and why not if not. When
-    SMTP is missing, a mailto: link is returned so the citizen can send the
-    complaint from their own email app.
+    SMTP is missing, a Gmail compose URL is returned so the citizen can
+    review the pre-filled complaint in Gmail and send it themselves.
     """
     report = _get_report(db, report_id)
 
@@ -340,7 +340,7 @@ def dispatch_email(
             "sent": False,
             "reason": "email_not_configured",
             "detail": "SMTP credentials are not set in backend/.env.",
-            "mailto": build_mailto_url(report),
+            "compose_url": build_gmail_compose_url(report),
         }
 
     to = settings.department_grievance_emails.get(report.department_id)

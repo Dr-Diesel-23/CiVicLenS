@@ -342,7 +342,7 @@ export interface EmailDispatchResult {
   sent: boolean;
   reason: string;
   detail: string;
-  mailto?: string | null;
+  compose_url?: string | null;
 }
 
 export function dispatchEmail(reportId: string): Promise<EmailDispatchResult> {

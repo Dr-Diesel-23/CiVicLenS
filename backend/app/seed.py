@@ -64,8 +64,8 @@ def seed_demo_reports(db: Session) -> None:
             "authority_remark": "BBMP Ward 151 road maintenance crew dispatched.",
             "latitude": 12.9352,
             "longitude": 77.6245,
-            "tagged_on_social": True,
-            "submitted_to_portal": True,
+            "tagged_on_social": False,
+            "submitted_to_portal": False,
         },
         {
             "tracking_number": "CL-BLR-2026-8260",
@@ -96,7 +96,7 @@ def seed_demo_reports(db: Session) -> None:
             "updated_at": datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc),
             "authority_remark": "Ticket logged with BWSSB Mahadevapura subdivision.",
             "tagged_on_social": False,
-            "submitted_to_portal": True,
+            "submitted_to_portal": False,
         },
     ]
 
